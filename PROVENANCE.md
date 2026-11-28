@@ -66,7 +66,25 @@ diff -r <1.4.0>/src/seamwise src/seamwise \
 Nothing was removed from 1.4.0: the five fixes tighten checks that were already there, and the two editions
 of the framework document are unchanged since the deposit.
 
-## 4. Controlled data packages
+## 4. Archived publication
+
+Release v1.5.1 was published on GitHub on 28 November 2026 and archived by Zenodo, which assigns two
+digital object identifiers:
+
+| DOI | Resolves to |
+|---|---|
+| `10.5281/zenodo.24637779` | the software across all versions — **cite this one** |
+| `10.5281/zenodo.24637780` | release v1.5.1 specifically |
+
+The archived record states AGPL-3.0-or-later as the licence and is indexed by OpenAIRE. Zenodo took its
+metadata from `CITATION.cff`, so the author is recorded in the same form used on the framework document.
+
+Citing the software:
+
+> Mendoza A., J. R. (2026). *Seamwise: reference implementation of the When Problems Collide framework*
+> [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24637779
+
+## 5. Controlled data packages
 
 The framework document and this software run the same rules from the same fingerprinted packages, which is
 what makes the procedure a reader studies and the one the software executes the same procedure.
@@ -88,7 +106,7 @@ python -c "from seamwise.sop import canonical_pack, PACK_SHA256; \
 p=canonical_pack(); print(p.sha256 == PACK_SHA256, p.canonical)"
 ```
 
-## 5. Author
+## 6. Author
 
 Jorge R. Mendoza A. — ORCID [0009-0002-7380-9532](https://orcid.org/0009-0002-7380-9532) ·
 SSRN author page [14049168](https://ssrn.com/author=14049168).
