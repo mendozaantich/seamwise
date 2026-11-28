@@ -1,0 +1,517 @@
+# SPDX-FileCopyrightText: 2026 Jorge R. Mendoza A.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""v0.7.0 security layer: masked JSON logging, Ed25519 seals, RFC 3161 requests, field encryption,
+OIDC bearer tokens in the API, and pagination."""
+
+import base64
+import io
+import json
+import logging
+import shutil
+import subprocess
+import time
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+
+from seamwise import ValidationError
+from seamwise.audit import AuditLog
+from seamwise.cli import main as cli
+from seamwise.pagination import paginate
+from seamwise.panel import running_case_states
+from seamwise.panel.archive import PanelArchive
+from seamwise.security import anchor, fields, logs, seal
+from seamwise.security.oidc import AuthError, OidcConfig, TokenValidator
+
+
+# ---- structured logging -------------------------------------------------------------------------------
+def test_mask_redacts_sensitive_keys_and_patterns():
+    out = logs.mask(
+        {
+            "reporter": "Ana Pérez",
+            "detail": {"note": "write to ana@example.org or +1 407 555 0199", "owner": "x"},
+            "auth": "Bearer abc.def.ghi",
+            "band": 4,
+        }
+    )
+    assert out["reporter"] == logs.REDACTED
+    assert out["detail"]["owner"] == logs.REDACTED
+    assert "ana@example.org" not in out["detail"]["note"] and "555" not in out["detail"]["note"]
+    assert "abc.def" not in out["auth"]
+    assert out["band"] == 4
+
+
+def test_json_logging_one_masked_line_per_event():
+    buf = io.StringIO()
+    log = logs.configure("INFO", buf)
+    try:
+        log.info("intake received", extra={"reporter": "Ana", "record": "C", "contact": "ana@example.org"})
+        line = json.loads(buf.getvalue().strip())
+        assert line["event"] == "intake received" and line["level"] == "INFO" and line["record"] == "C"
+        assert line["reporter"] == logs.REDACTED and line["contact"] == logs.REDACTED
+    finally:
+        for h in list(log.handlers):
+            log.removeHandler(h)
+
+
+def test_cli_log_json_writes_command_event(capsys):
+    assert cli(["--log-json", "ruleset"]) == 0
+    events = [json.loads(x) for x in capsys.readouterr().err.splitlines() if x.startswith("{")]
+    assert any(e["event"] == "command" and e["command"] == "ruleset" and e["exit_code"] == 0 for e in events)
+    log = logging.getLogger("seamwise")
+    for h in list(log.handlers):
+        log.removeHandler(h)
+
+
+# ---- seals ------------------------------------------------------------------------------------------
+@pytest.fixture
+def keys(tmp_path):
+    return seal.generate_keys(tmp_path / "keys")
+
+
+def _log(path, n=3):
+    log = AuditLog(path)
+    for i in range(n):
+        log.append("step", sop="SOP-04", step=i + 1, actor="analyst")
+    return log
+
+
+def test_key_files_private_mode_and_no_overwrite(tmp_path, keys):
+    priv, pub = keys
+    assert oct(priv.stat().st_mode & 0o777) == "0o600" and pub.exists()
+    with pytest.raises(ValidationError):
+        seal.generate_keys(tmp_path / "keys")
+
+
+def test_seal_audit_log_valid_then_grows(tmp_path, keys):
+    path = tmp_path / "audit.jsonl"
+    log = _log(path)
+    s = seal.sign(path, keys[0])
+    chk = seal.verify(path, s, trusted=keys[1])
+    assert chk.ok and chk.trusted_key and chk.new_entries == 0
+    log.append("later", sop="SOP-09", step=1)
+    chk = seal.verify(path, s, trusted=keys[1])
+    assert chk.ok and chk.new_entries == 1  # the seal still covers its prefix
+
+
+def test_seal_detects_rewritten_chain(tmp_path, keys):
+    path = tmp_path / "audit.jsonl"
+    _log(path)
+    s = seal.sign(path, keys[0])
+    path.unlink()
+    _log(path)  # same length, rebuilt chain: hashes differ (timestamps), so the sealed head is gone
+    assert not seal.verify(path, s).ok
+
+
+def test_seal_detects_altered_seal_and_untrusted_key(tmp_path, keys):
+    path = tmp_path / "audit.jsonl"
+    _log(path)
+    s = seal.sign(path, keys[0])
+    forged = dict(s, entries=2)
+    assert not seal.verify(path, forged).ok
+    _, other_pub = seal.generate_keys(tmp_path / "other")
+    assert not seal.verify(path, s, trusted=other_pub).ok
+
+
+def test_seal_panel_archive_and_cli(tmp_path, keys, capsys):
+    arch = PanelArchive(tmp_path / "panels")
+    for st in running_case_states("en")[:3]:
+        arch.append(st)
+    assert cli(["seal", "sign", str(tmp_path / "panels"), "--key", str(keys[0])]) == 0
+    assert (tmp_path / "panels" / "seal.json").exists()
+    assert cli(["seal", "verify", str(tmp_path / "panels"), "--trusted", str(keys[1])]) == 0
+    out = json.loads(capsys.readouterr().out.split("\n}\n")[-2] + "\n}")
+    assert out["verified"] and out["trusted_key"]
+
+
+def test_passphrase_protected_key(tmp_path, monkeypatch):
+    monkeypatch.setenv(seal.PASSPHRASE_ENV, "correct horse")
+    priv, pub = seal.generate_keys(tmp_path / "k")
+    assert b"ENCRYPTED" in priv.read_bytes()
+    path = tmp_path / "audit.jsonl"
+    _log(path)
+    assert seal.verify(path, seal.sign(path, priv), trusted=pub).ok
+
+
+# ---- RFC 3161 -------------------------------------------------------------------------------------------
+def test_time_stamp_request_carries_the_head(tmp_path, keys):
+    path = tmp_path / "audit.jsonl"
+    _log(path)
+    s = seal.sign(path, keys[0])
+    pending = anchor.request(s, tmp_path / "head.tsq")
+    der = (tmp_path / "head.tsq").read_bytes()
+    assert der[0] == 0x30 and bytes.fromhex(s["head"]) in der and pending["nonce"] > 0
+    if shutil.which("openssl"):
+        text = subprocess.run(  # noqa: S603 - fixed arguments
+            ["openssl", "ts", "-query", "-in", str(tmp_path / "head.tsq"), "-text"],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        assert "sha256" in text and "Certificate required: yes" in text
+        assert s["head"][:8].upper() in text.replace(":", "").replace(" ", "").upper()
+
+
+def test_time_stamp_reply_checks(tmp_path, keys):
+    path = tmp_path / "audit.jsonl"
+    _log(path)
+    s = seal.sign(path, keys[0])
+    anchor.request(s, tmp_path / "h.tsq")
+    head = bytes.fromhex(s["head"])
+    granted = anchor._tlv(0x30, anchor._tlv(0x30, anchor._int(0)) + anchor._tlv(0x04, head))
+    (tmp_path / "h.tsr").write_bytes(granted)
+    a = anchor.record(s, tmp_path / "h.tsq", tmp_path / "h.tsr", "https://tsa.example")
+    assert a["status"] == "granted" and s["anchors"][-1]["tsr_sha256"] == a["tsr_sha256"]
+    rejected = anchor._tlv(0x30, anchor._tlv(0x30, anchor._int(2)))
+    (tmp_path / "r.tsr").write_bytes(rejected)
+    with pytest.raises(ValidationError):
+        anchor.record(s, tmp_path / "h.tsq", tmp_path / "r.tsr")
+    other = anchor._tlv(0x30, anchor._tlv(0x30, anchor._int(0)) + anchor._tlv(0x04, b"\x00" * 32))
+    (tmp_path / "o.tsr").write_bytes(other)
+    with pytest.raises(ValidationError):
+        anchor.record(s, tmp_path / "h.tsq", tmp_path / "o.tsr")
+    # anchors are outside the signed part: recording one keeps the seal valid
+    assert seal.verify(path, s).ok
+
+
+def test_time_stamp_request_rejects_non_sha256():
+    with pytest.raises(ValidationError):
+        anchor.build_request("abcd")
+
+
+# ---- field encryption ------------------------------------------------------------------------------------
+@pytest.fixture
+def field_key(monkeypatch):
+    monkeypatch.setenv(fields.KEY_ENV, fields.new_key())
+    monkeypatch.setenv(fields.KEY_ID_ENV, "pilot-1")
+    return fields.EnvKeyProvider()
+
+
+def test_encrypt_restricted_fields_round_trip(field_key):
+    rec = {"id": "C", "effective_band": 5, "description": "Parts release blocked", "reporter": "Ana"}
+    enc = fields.encrypt_record(rec, field_key)
+    assert (
+        enc["effective_band"] == 5 and fields.is_envelope(enc["description"]) and enc["description"]["kid"] == "pilot-1"
+    )
+    assert "Parts" not in json.dumps(enc)
+    assert fields.decrypt_record(enc, field_key) == rec
+
+
+def test_envelope_bound_to_record_and_field(field_key):
+    enc = fields.encrypt_record({"id": "C", "description": "x", "reporter": "y"}, field_key)
+    with pytest.raises(ValidationError):
+        fields.decrypt_value(enc["description"], "B", "description", field_key)  # moved to another record
+    with pytest.raises(ValidationError):
+        fields.decrypt_value(enc["description"], "C", "reporter", field_key)  # moved to another field
+    tampered = dict(enc["description"], ct=base64.b64encode(b"\x00" * 24).decode())
+    with pytest.raises(ValidationError):
+        fields.decrypt_value(tampered, "C", "description", field_key)
+
+
+def test_field_key_validation(monkeypatch):
+    monkeypatch.setenv(fields.KEY_ENV, base64.b64encode(b"short").decode())
+    with pytest.raises(ValidationError):
+        fields.EnvKeyProvider()
+    with pytest.raises(ValidationError):
+        fields.encrypt_record({"description": "x"}, None)  # type: ignore[arg-type]
+
+
+def test_fields_cli(tmp_path, field_key, capsys):
+    src = tmp_path / "r.json"
+    src.write_text(json.dumps([{"id": "A", "notes": "n", "effective_band": 4}]))
+    assert cli(["fields", "encrypt", str(src), "--out", str(tmp_path / "e.json")]) == 0
+    assert cli(["fields", "decrypt", str(tmp_path / "e.json")]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["notes"] == "n"
+
+
+# ---- OIDC -------------------------------------------------------------------------------------------------
+ISS, AUD = "https://id.example.org", "seamwise-api"
+
+
+@pytest.fixture
+def rsa_key():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def _token(key, **over):
+    now = int(time.time())
+    claims = {"iss": ISS, "aud": AUD, "sub": "user-1", "iat": now, "exp": now + 300, "amr": ["pwd", "mfa"]}
+    claims.update(over)
+    return jwt.encode(claims, key, algorithm="RS256")
+
+
+def _validator(key, mfa=False):
+    return TokenValidator(
+        OidcConfig(ISS, AUD, "https://id.example.org/jwks", mfa), key_resolver=lambda _t: key.public_key()
+    )
+
+
+def test_oidc_accepts_valid_and_rejects_bad_tokens(rsa_key):
+    v = _validator(rsa_key, mfa=True)
+    assert v.validate("Bearer " + _token(rsa_key))["sub"] == "user-1"
+    for bad in (
+        None,
+        "Basic abc",
+        "Bearer " + _token(rsa_key, exp=int(time.time()) - 3600),
+        "Bearer " + _token(rsa_key, aud="other"),
+        "Bearer " + _token(rsa_key, iss="https://evil.example"),
+        "Bearer " + _token(rsa_key, amr=["pwd"]),
+        "Bearer "
+        + jwt.encode({"iss": ISS, "aud": AUD, "sub": "x", "iat": 1, "exp": 2**31}, "s" * 32, algorithm="HS256"),
+        "Bearer " + _token(rsa.generate_private_key(public_exponent=65537, key_size=2048)),
+    ):
+        with pytest.raises(AuthError):
+            v.validate(bad)
+
+
+def test_oidc_config_from_env():
+    assert OidcConfig.from_env({}) is None
+    with pytest.raises(ValidationError):
+        OidcConfig.from_env({"SEAMWISE_OIDC_ISSUER": ISS})
+    with pytest.raises(ValidationError):
+        OidcConfig.from_env({"SEAMWISE_OIDC_ISSUER": "http://id", "SEAMWISE_OIDC_AUDIENCE": AUD})
+    cfg = OidcConfig.from_env({"SEAMWISE_OIDC_ISSUER": ISS, "SEAMWISE_OIDC_AUDIENCE": AUD})
+    assert cfg is not None and cfg.jwks_url == ISS + "/.well-known/jwks.json"
+
+
+def test_api_requires_token_when_oidc_enabled(rsa_key):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from seamwise.api import create_app
+
+    client = TestClient(create_app(_validator(rsa_key)))
+    assert client.get("/healthz").status_code == 200  # health checks stay open
+    r = client.get("/v1/ruleset")
+    assert r.status_code == 401 and r.headers["WWW-Authenticate"] == "Bearer" and "X-Request-ID" in r.headers
+    ok = client.get("/v1/ruleset", headers={"Authorization": "Bearer " + _token(rsa_key)})
+    assert ok.status_code == 200 and ok.json()["canonical"]
+
+
+# ---- pagination -------------------------------------------------------------------------------------------
+def test_paginate_and_cli_envelope(capsys):
+    p = paginate(list(range(10)), 4, 8)
+    assert p.items == [8, 9] and p.next_offset is None and paginate(list(range(10)), 4).next_offset == 4
+    with pytest.raises(ValidationError):
+        paginate([1], 0)
+    with pytest.raises(ValidationError):
+        paginate([1], 1, -1)
+    assert cli(["portfolio", "--format", "json", "--limit", "2"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["limit"] == 2 and len(out["items"]) == 2 and out["total"] == 4 and out["next_offset"] == 2
+    assert cli(["board", "--format", "csv", "--limit", "1", "--offset", "1"]) == 0
+    assert len(capsys.readouterr().out.strip().splitlines()) == 2  # header + one card
+
+
+def test_ed25519_only_for_seals(tmp_path):
+    from cryptography.hazmat.primitives import serialization
+
+    other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    p = tmp_path / "rsa.key"
+    p.write_bytes(
+        other.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+    path = tmp_path / "audit.jsonl"
+    _log(path)
+    with pytest.raises(ValidationError):
+        seal.sign(path, p)
+    assert isinstance(ed25519.Ed25519PrivateKey.generate(), ed25519.Ed25519PrivateKey)
+
+
+# ---- governed access, sharing and deployment -------------------------------------------------------------
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from seamwise.access import Classification  # noqa: E402
+from seamwise.errors import AccessDenied, EditConflict  # noqa: E402
+from seamwise.security import governance as gov  # noqa: E402
+from seamwise.security import storage  # noqa: E402
+
+T0 = datetime(2026, 11, 9, tzinfo=timezone.utc)
+
+
+def _g(user, profile, by="gov", appr="spon", days=90, tenant="T1", **kw):
+    return gov.Grant(
+        user,
+        tenant,
+        profile,
+        frozenset(kw.pop("projects", {"*"})),
+        by,
+        appr,
+        T0,
+        T0 + timedelta(days=days),
+        kw.pop("mfa", True),
+        kw.pop("evidence", "cert-001"),
+    )
+
+
+@pytest.fixture
+def reg():
+    r = gov.Registry()
+    r.bootstrap(_g("gov", gov.Profile.GOVERNANCE_OFFICER, "platform", "legal-rep"))
+    r.bootstrap(_g("spon", gov.Profile.SPONSOR, "platform", "legal-rep"))
+    return r
+
+
+def test_profiles_granted_with_dual_control_and_mfa(reg):
+    reg.grant(_g("ana", gov.Profile.DEEP_ANALYST))
+    actors = reg.authorize("ana", "T1", "P1", {"sub": "ana", "amr": ["pwd", "mfa"]}, at=T0 + timedelta(days=1))
+    assert actors[0].role == "analyst"
+    with pytest.raises(AccessDenied):
+        reg.authorize("ana", "T1", "P1", {"sub": "ana", "amr": ["pwd"]}, at=T0)  # no second factor
+    with pytest.raises(AccessDenied):
+        reg.authorize("ana", "T1", "P1", {"amr": ["mfa"]}, at=T0 + timedelta(days=91))  # expired
+
+
+def test_grant_rules(reg):
+    with pytest.raises(AccessDenied):
+        reg.grant(_g("bob", gov.Profile.LIGHT_OPERATOR, by="spon", appr="spon"))  # not proposed by governance
+    with pytest.raises(AccessDenied):
+        reg.grant(_g("gov", gov.Profile.EXTERNAL_AUDITOR))  # self-grant
+    with pytest.raises(ValidationError):
+        reg.grant(_g("bob", gov.Profile.LIGHT_OPERATOR, mfa=False))
+    with pytest.raises(ValidationError):
+        reg.grant(_g("bob", gov.Profile.EXTERNAL_AUDITOR, days=200))  # longer than 90 days
+    with pytest.raises(ValidationError):
+        reg.grant(_g("bob", gov.Profile.DEEP_ANALYST, evidence=""))  # Table P.2 evidence
+    reg.grant(_g("eve", gov.Profile.EXTERNAL_AUDITOR))
+    with pytest.raises(ValidationError):
+        reg.grant(_g("eve", gov.Profile.DEEP_ANALYST))  # incompatible profiles
+
+
+def test_revocation_single_signature_and_ceiling(reg):
+    reg.grant(_g("ana", gov.Profile.DATA_STEWARD))
+    assert reg.ceiling("ana", "T1", T0 + timedelta(days=1)) is Classification.INTERNAL
+    assert reg.revoke("ana", "T1", gov.Profile.DATA_STEWARD, by="spon", at=T0 + timedelta(days=2)) == 1
+    with pytest.raises(AccessDenied):
+        reg.authorize("ana", "T1", "P1", {"amr": ["mfa"]}, at=T0 + timedelta(days=3))
+    with pytest.raises(AccessDenied):
+        reg.revoke("x", "T1", gov.Profile.SPONSOR, by="ana")
+
+
+def test_project_scope(reg):
+    reg.grant(_g("ana", gov.Profile.LIGHT_OPERATOR, projects={"P1"}))
+    assert reg.authorize("ana", "T1", "P1", {"amr": ["mfa"]}, at=T0)
+    with pytest.raises(AccessDenied):
+        reg.authorize("ana", "T1", "P2", {"amr": ["mfa"]}, at=T0)
+
+
+def test_shared_project_agreement(reg):
+    reg.bootstrap(_g("gov2", gov.Profile.GOVERNANCE_OFFICER, "platform", "legal", tenant="T2"))
+    ok = gov.ShareAgreement(
+        "P1",
+        "T1",
+        frozenset({"T2"}),
+        gov.ShareAccess.CONTRIBUTE,
+        Classification.INTERNAL,
+        {"T1": "gov", "T2": "gov2"},
+        T0 + timedelta(days=30),
+        "joint",
+    )
+    ok.validate(reg, T0)
+    assert ok.permits("T2", Classification.INTERNAL, gov.ShareAccess.COMMENT)
+    assert not ok.permits("T2", Classification.RESTRICTED, gov.ShareAccess.READ)
+    assert not ok.permits("T3", Classification.SHAREABLE, gov.ShareAccess.READ)
+    with pytest.raises(AccessDenied):
+        gov.ShareAgreement(
+            "P1",
+            "T1",
+            frozenset({"T2"}),
+            gov.ShareAccess.READ,
+            Classification.INTERNAL,
+            {"T1": "gov"},
+            T0 + timedelta(days=30),
+        ).validate(reg, T0)
+    with pytest.raises(ValidationError):
+        gov.ShareAgreement(
+            "P1",
+            "T1",
+            frozenset({"T2"}),
+            gov.ShareAccess.READ,
+            Classification.RESTRICTED,
+            {"T1": "gov", "T2": "gov2"},
+            T0 + timedelta(days=30),
+        ).validate(reg, T0)
+
+
+def test_optimistic_concurrency():
+    assert gov.check_version(3, 3) == 4
+    with pytest.raises(EditConflict):
+        gov.check_version(3, 4)
+
+
+def test_deployment_and_storage_baselines():
+    assert "internal_tsa" in gov.deployment_gaps(gov.Deployment.AIR_GAPPED, [])
+    full = gov.BASELINES[gov.Deployment.SAAS]
+    assert gov.deployment_gaps(gov.Deployment.SAAS, full) == []
+    gaps = storage.location_gaps(storage.Location.EXTERNAL_PROVIDER, ["sha256_manifest"])
+    assert "data_processing_agreement" in gaps and "client_side_field_encryption" in gaps
+
+
+def test_history_on_own_server_and_object_store(tmp_path, field_key):
+    recs = [{"id": "C", "effective_band": 5, "description": "parts release blocked"}]
+    own = storage.DirectoryStore(tmp_path / "srv")
+    storage.save_history(own, "history/2026", recs, field_key)
+    assert "parts release" not in (tmp_path / "srv/history/2026.json").read_text()
+    assert storage.load_history(own, "history/2026", field_key) == recs
+    assert fields.is_envelope(storage.load_history(own, "history/2026")[0]["description"])  # no key: stays encrypted
+    blobs: dict[str, bytes] = {}
+    cloud = storage.ObjectStore(blobs.__setitem__, blobs.__getitem__, prefix="tenant-t1/")
+    storage.save_history(cloud, "h", recs, field_key)
+    blobs["tenant-t1/h.json"] = blobs["tenant-t1/h.json"].replace(b"5", b"4")
+    with pytest.raises(ValidationError):
+        storage.load_history(cloud, "h", field_key)
+    with pytest.raises(ValidationError):
+        own.put("../escape", b"x")
+
+
+# ---- read-only phone views -----------------------------------------------------------------------------------
+from seamwise import viewer  # noqa: E402
+
+
+@pytest.mark.parametrize("audience", viewer.AUDIENCES)
+def test_view_per_audience_is_read_only_and_bounded(audience):
+    v = viewer.build_view(audience, "es")
+    assert v["read_only"] and v["data_class"] in ("internal", "shareable")
+    page = viewer.render_html(v)
+    assert "<script" not in page and "<form" not in page and "<input" not in page
+    assert "default-src 'none'" in page
+    text = json.dumps(v["content"], ensure_ascii=False)
+    if audience == "consultant":
+        assert set(v["content"]) == {"kpis"} and "Aprobación" not in text  # aggregates only
+    assert viewer.verify_view(v)
+
+
+def test_view_kpis_match_portfolio_and_table_4_2():
+    v = viewer.build_view("executive", "en")
+    k = v["content"]["kpis"]
+    assert k == {"open": 4, "p1": 1, "under": 1, "overdue": 2, "hybrids": 1}
+    c = v["content"]["priorities"][0]
+    assert c["record"] == "C" and c["band"] == 5 and c["required_response"].startswith("Executive sponsor")
+
+
+def test_staff_view_carries_sop_steps_for_roles():
+    v = viewer.build_view("staff", "en")
+    a = next(i for i in v["content"]["instructions"] if i["record"] == "A")
+    assert a["governing_sop"] == "SOP-06" and a["steps"][0].startswith("1. ") and a["for_roles"]["R"]
+
+
+def test_view_signature_expiry_and_tampering(tmp_path, keys):
+    v = viewer.sign_view(viewer.build_view("department", "en", hours_valid=1), str(keys[0]))
+    assert viewer.verify_view(v, str(keys[1]))
+    tampered = json.loads(json.dumps(v))
+    tampered["content"]["cases"][0]["band"] = 1
+    assert not viewer.verify_view(tampered)
+    later = datetime.now(timezone.utc) + timedelta(hours=2)
+    assert not viewer.verify_view(v, now=later)
+    _, other = seal.generate_keys(tmp_path / "x")
+    assert not viewer.verify_view(v, str(other))
+    with pytest.raises(ValidationError):
+        viewer.build_view("public")
+    with pytest.raises(ValidationError):
+        viewer.build_view("staff", hours_valid=500)
+
+
+def test_view_cli(tmp_path):
+    assert cli(["view", "--audience", "staff", "--lang", "es", "--out", str(tmp_path / "v.html")]) == 0
+    assert "Qué hacer ahora" in (tmp_path / "v.html").read_text(encoding="utf-8")

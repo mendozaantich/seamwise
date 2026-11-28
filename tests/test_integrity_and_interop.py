@@ -1,0 +1,160 @@
+# SPDX-FileCopyrightText: 2026 Jorge R. Mendoza A.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Rule set integrity, provenance, JSON interchange, JSON Schema conformance, CLI and HTTP API."""
+
+import copy
+import io
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+
+import seamwise
+from seamwise import (
+    Ruleset,
+    RulesetIntegrityError,
+    ValidationError,
+    canonical,
+    input_from_dict,
+    input_to_dict,
+    result_to_dict,
+    size,
+)
+from seamwise import running_case as rc
+from seamwise.cli import main as cli
+from seamwise.ruleset import CANONICAL_SHA256
+
+ROOT = Path(__file__).resolve().parents[1]
+IN_SCHEMA = Draft202012Validator(json.loads((ROOT / "schemas/sizing-input.v1.schema.json").read_text()))
+OUT_SCHEMA = Draft202012Validator(json.loads((ROOT / "schemas/sizing-result.v1.schema.json").read_text()))
+
+
+def _canonical_data():
+    return copy.deepcopy(json.loads((ROOT / "src/seamwise/rulesets/wpc-ruleset-1.1.json").read_text(encoding="utf-8")))
+
+
+# ---- integrity ----
+def test_shipped_ruleset_matches_pinned_digest():
+    rs = canonical()
+    assert rs.canonical and rs.sha256 == CANONICAL_SHA256 and rs.ruleset_id == "wpc-1.1"
+
+
+def test_tampered_ruleset_cannot_pass_as_canonical():
+    data = _canonical_data()
+    data["archetype_tables"]["time_hours"]["high_change"][1] = 25
+    with pytest.raises(RulesetIntegrityError):
+        Ruleset.from_mapping(data, expect_canonical=True)
+    rs = Ruleset.from_mapping(data)  # allowed as a custom rule set ...
+    assert not rs.canonical and rs.ruleset_id == "wpc-1.1+modified"  # ... but always disclosed
+    r = size(rc.A, ruleset=rs)
+    assert r.ruleset_canonical is False and r.ruleset_sha256 != CANONICAL_SHA256
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda d: d.pop("reach"),
+        lambda d: d["archetype_tables"]["cost_pct"].__setitem__("startup", [1, 3, 3, 15]),
+        lambda d: d["archetype_tables"]["cost_pct"].__setitem__("startup", [1, 3, 8]),
+        lambda d: d.__setitem__("boundary_convention", "upper-inclusive"),
+        lambda d: d["calibration"].__setitem__("robust_z_boundaries", [1, 0.5, 2, 3]),
+        lambda d: d["response_tiers"].pop("5"),
+    ],
+)
+def test_malformed_rulesets_rejected(mutate):
+    data = _canonical_data()
+    mutate(data)
+    with pytest.raises(RulesetIntegrityError):
+        Ruleset.from_mapping(data)
+
+
+def test_ruleset_file_errors(tmp_path):
+    bad = tmp_path / "r.json"
+    bad.write_text("{not json", encoding="utf-8")
+    with pytest.raises(RulesetIntegrityError):
+        Ruleset.from_file(bad)
+
+
+def test_results_are_reproducible_and_traceable():
+    r1, r2 = size(rc.C), size(rc.C)
+    assert r1 == r2 and r1.input_sha256 == r2.input_sha256
+    assert size(rc.A).input_sha256 != r1.input_sha256
+
+
+# ---- interchange and schemas ----
+@pytest.mark.parametrize("case", [rc.A, rc.B, rc.C])
+def test_roundtrip_and_schemas(case):
+    d = input_to_dict(case)
+    IN_SCHEMA.validate(d)
+    assert input_from_dict(json.loads(json.dumps(d))) == case
+    OUT_SCHEMA.validate(result_to_dict(size(case)))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"problem_id": "x", "archetype": "high_change"},
+        {"problem_id": "x", "archetype": "galactic", "root_cause": "human"},
+        {"problem_id": "x", "archetype": "high_change", "root_cause": "human", "surprise": 1},
+        {"problem_id": "x", "archetype": "high_change", "root_cause": "human", "schema_version": 2},
+        {"problem_id": "x", "archetype": "high_change", "root_cause": "human", "band_overrides": {"mood": 3}},
+        [],
+    ],
+)
+def test_bad_json_inputs_rejected(bad):
+    with pytest.raises(ValidationError):
+        input_from_dict(bad)
+
+
+def test_public_api_is_explicit():
+    assert set(seamwise.__all__) == {n for n in seamwise.__all__ if hasattr(seamwise, n)}
+    assert seamwise.__version__ == "1.5.1" and seamwise.FRAMEWORK_VERSION == "1.7"
+
+
+# ---- CLI ----
+def test_cli_size_and_exit_codes(tmp_path, capsys, monkeypatch):
+    f = tmp_path / "in.json"
+    f.write_text(json.dumps([input_to_dict(rc.A), input_to_dict(rc.B)]), encoding="utf-8")
+    assert cli(["size", str(f)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [o["effective_band"] for o in out] == [4, 4]
+    f.write_text(json.dumps({"problem_id": "x"}), encoding="utf-8")
+    assert cli(["size", str(f)]) == 2
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(input_to_dict(rc.C)).encode())))
+    assert cli(["size", "-"]) == 0
+    assert json.loads(capsys.readouterr().out)["effective_band"] == 5
+
+
+def test_cli_ruleset_require_canonical(tmp_path, capsys):
+    assert cli(["ruleset", "--require-canonical"]) == 0
+    data = _canonical_data()
+    data["rhythm"]["cv_limit"] = 0.5
+    f = tmp_path / "custom.json"
+    f.write_text(json.dumps(data), encoding="utf-8")
+    assert cli(["ruleset", str(f), "--require-canonical"]) == 3
+    assert cli(["size", str(f)]) == 2  # a rule set is not an input: rejected, not guessed
+    capsys.readouterr()
+
+
+def test_cli_demo_runs(capsys):
+    assert cli(["demo"]) == 0
+    assert "collision" in capsys.readouterr().out
+
+
+# ---- HTTP API (optional extra) ----
+def test_api():
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from seamwise.api import create_app
+
+    client = TestClient(create_app())
+    assert client.get("/healthz").json() == {"status": "ok"}
+    assert client.get("/v1/ruleset").json()["canonical"] is True
+    r = client.post("/v1/size", json=input_to_dict(rc.C))
+    assert r.status_code == 200 and r.json()["effective_band"] == 5
+    OUT_SCHEMA.validate(r.json())
+    assert client.post("/v1/size", json={"problem_id": "x"}).status_code == 422
+    assert client.post("/v1/size", content=b"{bad").status_code == 400
+    assert client.post("/v1/size", json=[input_to_dict(rc.A)] * 501).status_code == 413

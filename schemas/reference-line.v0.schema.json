@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://seamwise.example/schemas/reference-line.v0.schema.json",
+  "title": "Agreed reference line (framework v1.7, Section 2.4; optional)",
+  "description": "Display and notice attribute. Never part of the rule set: it does not change a band, a criterion or a verdict.",
+  "type": "object",
+  "required": ["line_id", "unit", "level", "target", "kind", "direction", "agreement", "notify", "action", "effective_from", "version"],
+  "properties": {
+    "line_id": {"type": "string"},
+    "unit": {"type": "string"},
+    "level": {"enum": ["raw", "band"]},
+    "target": {"type": "string", "description": "indicator name (raw) or measure: time|cost|impact|reach|reversibility (band)"},
+    "kind": {"enum": ["statistical", "target", "tolerance", "contractual"]},
+    "direction": {"enum": ["above", "below"]},
+    "value": {"type": ["number", "null"]},
+    "statistic": {"enum": ["median", "percentile", "control_limit", "mean", null]},
+    "percentile": {"type": ["number", "null"], "exclusiveMinimum": 0, "exclusiveMaximum": 100},
+    "k": {"type": ["number", "null"], "exclusiveMinimum": 0},
+    "symmetric_indicator": {"type": "boolean", "default": false},
+    "sigma_level": {"type": ["number", "null"]},
+    "agreement": {
+      "type": "object",
+      "required": ["approved_by", "on", "source"],
+      "properties": {"approved_by": {"type": "string"}, "on": {"type": "string", "format": "date"}, "source": {"type": "string"}}
+    },
+    "notify": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "action": {"type": "string", "minLength": 1},
+    "may_declare_event": {"type": "boolean", "default": false},
+    "effective_from": {"type": "string", "format": "date"},
+    "effective_to": {"type": ["string", "null"], "format": "date"},
+    "version": {"type": "integer", "minimum": 1},
+    "label": {"type": "string"}
+  },
+  "allOf": [
+    {"if": {"properties": {"level": {"const": "band"}}},
+     "then": {"properties": {"kind": {"const": "tolerance"}, "value": {"enum": [1, 2, 3, 4, 5]}, "statistic": {"const": null}, "sigma_level": {"const": null}}}},
+    {"if": {"properties": {"kind": {"const": "statistical"}}}, "then": {"required": ["statistic"]},
+     "else": {"required": ["value"]}},
+    {"if": {"properties": {"statistic": {"const": "mean"}}}, "then": {"properties": {"symmetric_indicator": {"const": true}}}}
+  ]
+}

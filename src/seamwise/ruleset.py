@@ -1,0 +1,140 @@
+# SPDX-FileCopyrightText: 2026 Jorge R. Mendoza A.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Versioned, integrity-checked rule sets.
+
+Every numeric default of the framework lives in a JSON rule set, not in code. The canonical rule
+set shipped with the package is pinned by its SHA-256 digest: if the file is altered, loading it as
+canonical fails. Organizations may calibrate their own rule set (Section 3.3), but every result
+records which rule set produced it and whether it is the author's canonical one, so a modified rule
+set can never be passed off as the original.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import itertools
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import lru_cache
+from importlib import resources
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+from .errors import RulesetIntegrityError
+from .model import Archetype, Measure
+
+# The id and file name date from the project's first name and are pinned by SHA-256: renaming them
+# would change the digest, break `--require-canonical` and diverge from the registered deposit.
+CANONICAL_FILE = "wpc-ruleset-1.1.json"
+CANONICAL_SHA256 = "ac29ea872de332f82e47971343dd8c12337f94b8a21d8f57af153d475804fadb"
+
+_TABLE_KEYS = {Measure.TIME: "time_hours", Measure.COST: "cost_pct", Measure.IMPACT: "impact_pct"}
+_REQUIRED = (
+    "ruleset_id",
+    "framework_version",
+    "boundary_convention",
+    "archetype_tables",
+    "reach",
+    "calibration",
+    "escalation",
+    "convergence",
+    "criticality",
+    "collision",
+    "deep_trigger",
+    "congruence",
+    "trigger_rule",
+    "rhythm",
+    "response_tiers",
+)
+
+
+def canonical_json(data: Any) -> bytes:
+    """Deterministic serialization used for every digest in the package."""
+    return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def digest(data: Any) -> str:
+    return hashlib.sha256(canonical_json(data)).hexdigest()
+
+
+def _freeze(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return MappingProxyType({k: _freeze(v) for k, v in obj.items()})
+    if isinstance(obj, list):
+        return tuple(_freeze(v) for v in obj)
+    return obj
+
+
+@dataclass(frozen=True)
+class Ruleset:
+    ruleset_id: str
+    sha256: str
+    canonical: bool
+    data: Mapping[str, Any]
+
+    # ---- accessors -------------------------------------------------------------------------
+    def boundaries(self, measure: Measure, archetype: Archetype) -> tuple[float, ...]:
+        table: tuple[float, ...] = self.data["archetype_tables"][_TABLE_KEYS[measure]][archetype.value]
+        return table
+
+    def section(self, name: str) -> Mapping[str, Any]:
+        section: Mapping[str, Any] = self.data[name]
+        return section
+
+    # ---- construction ----------------------------------------------------------------------
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, Any], *, expect_canonical: bool = False) -> Ruleset:
+        _validate(data)
+        sha = digest(data)
+        canonical = sha == CANONICAL_SHA256
+        if expect_canonical and not canonical:
+            raise RulesetIntegrityError(
+                f"canonical rule set digest mismatch: expected {CANONICAL_SHA256}, got {sha}. "
+                "The file has been modified; load it as a custom rule set instead."
+            )
+        rid = str(data["ruleset_id"])
+        if not canonical and rid == "wpc-1.1":
+            rid = "wpc-1.1+modified"  # a modified copy may not present itself as canonical
+        return cls(rid, sha, canonical, _freeze(dict(data)))
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> Ruleset:
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RulesetIntegrityError(f"cannot read rule set {path}: {exc}") from exc
+        return cls.from_mapping(data)
+
+
+def _validate(data: Mapping[str, Any]) -> None:
+    missing = [k for k in _REQUIRED if k not in data]
+    if missing:
+        raise RulesetIntegrityError(f"rule set missing sections: {missing}")
+    if data["boundary_convention"] != "lower-inclusive":
+        raise RulesetIntegrityError("only the lower-inclusive boundary convention (v1.1) is supported")
+    for key in _TABLE_KEYS.values():
+        table = data["archetype_tables"].get(key, {})
+        for arch in Archetype:
+            bounds = table.get(arch.value)
+            if (
+                not isinstance(bounds, list)
+                or len(bounds) != 4
+                or any(isinstance(b, bool) or not isinstance(b, (int, float)) for b in bounds)
+                or any(b < 0 for b in bounds)
+                or any(a >= b for a, b in itertools.pairwise(bounds))
+            ):
+                raise RulesetIntegrityError(f"{key}.{arch.value}: need 4 strictly increasing non-negative bounds")
+    z = data["calibration"]["robust_z_boundaries"]
+    if len(z) != 4 or any(a >= b for a, b in itertools.pairwise(z)):
+        raise RulesetIntegrityError("calibration.robust_z_boundaries must be 4 increasing values")
+    if sorted(data["response_tiers"]) != ["1", "2", "3", "4", "5"]:
+        raise RulesetIntegrityError("response_tiers must define tiers 1-5")
+
+
+@lru_cache(maxsize=1)
+def canonical() -> Ruleset:
+    """The author's canonical rule set, verified against its pinned digest on every process start."""
+    raw = resources.files("seamwise.rulesets").joinpath(CANONICAL_FILE).read_text(encoding="utf-8")
+    return Ruleset.from_mapping(json.loads(raw), expect_canonical=True)

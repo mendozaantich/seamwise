@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://seamwise.dev/schemas/ai-proposal.v0.schema.json",
+  "title": "Seamwise AI proposal (v0) — what a model may return; it never decides",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "root_cause_hypothesis": {
+      "enum": [
+        "technical",
+        "human",
+        "process",
+        "structural"
+      ],
+      "description": "intake only; confirmed by the independent reviewer"
+    },
+    "suggested_dependencies": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "description": "wave_map only"
+    },
+    "candidate_pairs": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": "gate only; the gate's four criteria decide"
+    },
+    "criterion4_rationale": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "flags": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "description": "sizing only: missing or inconsistent data"
+    },
+    "band_hypothesis": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "shadow mode only, for comparison; never used as a band"
+    },
+    "draft_plan": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "description": "response only"
+    },
+    "rationale": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "confidence": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "missing_data": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "lesson_title": {
+      "type": "string",
+      "maxLength": 2000,
+      "description": "lesson only: draft for the analyst to adopt or discard"
+    },
+    "lesson_pattern": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "lesson_what_worked": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "lesson_tags": {
+      "type": "object",
+      "description": "taxonomy facets (knowledge.base.TAXONOMY)"
+    }
+  }
+}

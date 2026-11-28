@@ -1,0 +1,27 @@
+# Static analysis and dependency audit (SAST + SCA). Pin each action to a full commit SHA before enabling.
+name: security
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "17 6 * * 1" }]   # weekly, to catch newly published vulnerabilities
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install pip-audit && pip install -e ".[api,security]"
+      - run: pip-audit --strict --skip-editable          # fails on any known vulnerability
+  codeql:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: github/codeql-action/init@v3
+        with: { languages: python, queries: security-extended }
+      - uses: github/codeql-action/analyze@v3

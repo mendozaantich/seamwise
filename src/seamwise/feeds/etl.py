@@ -1,0 +1,204 @@
+# SPDX-FileCopyrightText: 2026 Jorge R. Mendoza A.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Extract, transform and load under a data contract (framework v1.7, Section 12.7).
+
+Extract: only the fields the contract declares; any other column is dropped and counted, never stored.
+Transform: types and units are checked, restricted fields must arrive encrypted at source, and every accepted
+observation carries its provenance (source, channel, who recorded it, when, file and contract digests).
+Load: append-only; a row that fails a check goes to QUARANTINE with its reason, so nothing disappears silently
+and the quarantine rate is a data-quality signal (Table 13.4).
+
+The checks are about form, never about magnitude: a very high or very low value is kept (rare values carry the
+most information; Section 9.1), only a physically impossible one (for example a negative duration) is
+quarantined."""
+
+from __future__ import annotations
+
+import contextlib
+import csv
+import hashlib
+import io
+import json
+import math
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from ..errors import ValidationError
+from ..security.fields import is_envelope
+from .contract import DataContract
+
+PROVENANCE = ("source", "channel", "recorded_by", "recorded_at", "file_digest", "contract_digest", "origin")
+
+
+@dataclass(frozen=True)
+class Observation:
+    contract_id: str
+    observed_on: date
+    value: float
+    fields: dict[str, Any]
+    provenance: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Quarantined:
+    row: int  # 1-based position in the batch
+    reason: str
+
+
+@dataclass
+class Batch:
+    contract_id: str
+    contract_digest: str
+    accepted: list[Observation] = field(default_factory=list)
+    quarantined: list[Quarantined] = field(default_factory=list)
+    dropped_fields: Counter[str] = field(default_factory=Counter)
+
+    @property
+    def rows(self) -> int:
+        return len(self.accepted) + len(self.quarantined)
+
+    @property
+    def quarantine_rate(self) -> float:
+        return round(len(self.quarantined) / self.rows, 3) if self.rows else 0.0
+
+    def digest(self) -> str:
+        body = [
+            {"on": o.observed_on.isoformat(), "value": o.value, "fields": o.fields, "prov": o.provenance}
+            for o in self.accepted
+        ]
+        return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+
+    def report(self) -> dict[str, Any]:
+        return {
+            "contract": self.contract_id,
+            "contract_digest": self.contract_digest[:16],
+            "rows": self.rows,
+            "accepted": len(self.accepted),
+            "quarantined": [{"row": q.row, "reason": q.reason} for q in self.quarantined],
+            "quarantine_rate": self.quarantine_rate,
+            "dropped_fields": dict(sorted(self.dropped_fields.items())),
+            "batch_digest": self.digest()[:16],
+        }
+
+
+def file_digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def load_rows(data: bytes, name: str) -> list[dict[str, Any]]:
+    """CSV (with a header) or a JSON array of objects."""
+    text = data.decode("utf-8-sig")
+    if name.lower().endswith(".json"):
+        rows = json.loads(text)
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise ValidationError(f"{name}: a JSON feed file is an array of objects")
+        return rows
+    if name.lower().endswith(".csv"):
+        return [dict(r) for r in csv.DictReader(io.StringIO(text))]
+    raise ValidationError(f"{name}: feed files are .csv or .json")
+
+
+def _parse(kind: str, raw: Any) -> Any:
+    if kind == "number":
+        if isinstance(raw, bool):
+            raise ValueError("not a number")
+        v = float(str(raw).strip().replace(",", "")) if isinstance(raw, str) else float(raw)
+        if not math.isfinite(v):
+            raise ValueError("not a finite number")
+        return v
+    if kind == "date":
+        return raw if isinstance(raw, date) else date.fromisoformat(str(raw).strip()[:10])
+    return raw if isinstance(raw, dict) else str(raw).strip()
+
+
+def transform(
+    rows: Iterable[Mapping[str, Any]],
+    contract: DataContract,
+    *,
+    recorded_by: str,
+    file_digest_hex: str = "",
+    at: datetime | None = None,
+) -> Batch:
+    t = (at or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    cd = contract.digest()
+    batch = Batch(contract.contract_id, cd)
+    seen: set[date] = set()
+    declared = {f.name for f in contract.fields}
+    for i, row in enumerate(rows, start=1):
+        for k in row:
+            if k not in declared:
+                batch.dropped_fields[k] += 1  # filtered by field, never stored
+        clean: dict[str, Any] = {}
+        reason = ""
+        for f in contract.fields:
+            raw = row.get(f.name)
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                if f.required:
+                    reason = f"missing required field '{f.name}'"
+                    break
+                continue
+            if f.restricted:
+                if isinstance(raw, str) and raw.lstrip().startswith("{"):
+                    with contextlib.suppress(json.JSONDecodeError):
+                        raw = json.loads(raw)  # an envelope written into a CSV cell
+                if not is_envelope(raw):
+                    reason = f"restricted field '{f.name}' arrived in clear; it must be encrypted at source"
+                    break
+                clean[f.name] = raw
+                continue
+            try:
+                v = _parse(f.kind, raw)
+            except (ValueError, TypeError):
+                reason = f"field '{f.name}' is not a valid {f.kind}"
+                break
+            if f.kind == "category" and v not in f.categories:
+                reason = f"field '{f.name}': {v!r} is not one of {', '.join(f.categories)}"
+                break
+            if f.minimum is not None and v < f.minimum:
+                reason = f"field '{f.name}': {v} is physically impossible (minimum {f.minimum} {f.unit})".rstrip()
+                break
+            clean[f.name] = v
+        if not reason and clean["observed_on"] in seen:
+            reason = f"duplicate observation for {clean['observed_on'].isoformat()}"
+        if reason:
+            batch.quarantined.append(Quarantined(i, reason))
+            continue
+        seen.add(clean["observed_on"])
+        prov = {
+            "source": contract.source,
+            "channel": contract.channel.value,
+            "recorded_by": recorded_by,
+            "recorded_at": t,
+            "file_digest": file_digest_hex[:16],
+            "contract_digest": cd[:16],
+            "origin": contract.origin,
+        }
+        extra = {k: v for k, v in clean.items() if k not in ("value", "observed_on")}
+        batch.accepted.append(Observation(contract.contract_id, clean["observed_on"], clean["value"], extra, prov))
+    return batch
+
+
+def values_in_order(observations: Sequence[Observation]) -> list[float]:
+    return [o.value for o in sorted(observations, key=lambda o: o.observed_on)]
+
+
+def coverage(contracts: Sequence[DataContract], last_seen: Mapping[str, date | None], today: date) -> dict[str, Any]:
+    """Share of contracted catalysts with an observation no older than two cycles of their layer. A low share
+    means the monitoring is blind where it believes it is watching."""
+    fresh: list[str] = []
+    stale: list[str] = []
+    for c in contracts:
+        last = last_seen.get(c.contract_id)
+        ok = last is not None and (today - last).days * 24 <= c.max_age_hours
+        (fresh if ok else stale).append(c.contract_id)
+    n = len(contracts)
+    return {"contracts": n, "fresh": fresh, "stale": stale, "coverage": round(len(fresh) / n, 3) if n else 0.0}
+
+
+def read_file(path: Path) -> tuple[list[dict[str, Any]], str]:
+    data = path.read_bytes()
+    return load_rows(data, path.name), file_digest(data)

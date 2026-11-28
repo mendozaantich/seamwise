@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mendozaantich/seamwise/schemas/sizing-input.v1.schema.json",
+  "title": "Seamwise SizingInput (schema_version 1)",
+  "description": "Raw intake values for one problem. Framework 'When Problems Collide' v1.1, Section 6.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["problem_id", "archetype", "root_cause"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "problem_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "archetype": {"enum": ["steady_state", "crisis_recovery", "high_change", "startup"]},
+    "root_cause": {"enum": ["human", "process", "technical", "structural"]},
+    "time_hours": {"type": ["number", "null"], "minimum": 0},
+    "cost_pct": {"type": ["number", "null"], "minimum": 0},
+    "impact_pct": {"type": ["number", "null"], "minimum": 0, "maximum": 100},
+    "additional_units": {"type": ["integer", "null"], "minimum": 0},
+    "external_parties": {"type": "integer", "minimum": 0},
+    "enterprise_wide": {"type": "boolean"},
+    "reversibility_band": {"type": ["integer", "null"], "minimum": 1, "maximum": 5},
+    "escalation_test_met": {"type": "boolean"},
+    "authority_change_across_units": {"type": "boolean"},
+    "criticality": {"enum": ["none", "critical_process", "safety_harm"]},
+    "band_overrides": {
+      "type": "object",
+      "propertyNames": {"enum": ["time", "cost", "impact", "reach", "reversibility"]},
+      "additionalProperties": {"type": "integer", "minimum": 1, "maximum": 5}
+    }
+  }
+}

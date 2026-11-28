@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2026 Jorge R. Mendoza A.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""In-process dynamic tests of the HTTP API (quality scenario QS-5): random and hostile requests never
+produce a server error, a stack trace or a missing security header. The OWASP ZAP scan in CI
+(.github/workflows/dast.yml) runs the same idea against the container."""
+
+import json
+
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+fastapi = pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from seamwise.api import SECURITY_HEADERS, create_app  # noqa: E402
+
+CLIENT = TestClient(create_app(), raise_server_exceptions=False)
+json_values = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False) | st.text(max_size=40),
+    lambda inner: st.lists(inner, max_size=5) | st.dictionaries(st.text(max_size=20), inner, max_size=8),
+    max_leaves=30,
+)
+
+
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(body=json_values)
+def test_random_json_never_causes_a_server_error(body):
+    r = CLIENT.post("/v1/size", content=json.dumps(body))
+    assert r.status_code < 500, r.text
+    assert "Traceback" not in r.text
+    for k in SECURITY_HEADERS:
+        assert k in r.headers
+
+
+@settings(max_examples=60, deadline=None)
+@given(raw=st.binary(max_size=200))
+def test_raw_bytes_are_rejected_cleanly(raw):
+    r = CLIENT.post("/v1/size", content=raw)
+    assert r.status_code < 500
+
+
+@pytest.mark.parametrize("rid", ["abc-123", "x" * 65, "evil\r\nSet-Cookie: a=b", "<script>", "../../etc/passwd"])
+def test_request_id_cannot_inject_headers_or_logs(rid):
+    r = CLIENT.get(
+        "/healthz", headers={"X-Request-ID": rid.encode("latin-1", "ignore").decode("latin-1").replace("\r\n", " ")}
+    )
+    out = r.headers["X-Request-ID"]
+    assert out == rid if rid == "abc-123" else (out != rid and len(out) == 32)
+
+
+def test_hostile_payloads():
+    for body in ('{"problem_id": "' + "A" * 2_000_000 + '"}', "[" * 5000 + "]" * 5000, '{"a":1e999}'):
+        r = CLIENT.post("/v1/size", content=body)
+        assert r.status_code in (400, 413, 422), r.status_code
+    r = CLIENT.post("/v1/size", content=json.dumps([{}] * 501))
+    assert r.status_code == 413
+    assert CLIENT.get("/v1/ruleset").headers["Content-Security-Policy"].startswith("default-src 'none'")

@@ -1,0 +1,25 @@
+# Runs on signed version tags. Pin each action to a full commit SHA before enabling.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write          # create the GitHub release
+  id-token: write          # OIDC for keyless signing of attestations
+  attestations: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install build cyclonedx-bom && python -m build
+      - run: pip install dist/*.whl && seamwise ruleset --require-canonical
+      - run: cyclonedx-py environment --output-format JSON -o dist/sbom.cdx.json
+      - run: cd dist && sha256sum * > SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        with: { subject-path: "dist/*" }
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file CHANGELOG.md
+        env: { GH_TOKEN: "${{ github.token }}" }

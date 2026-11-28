@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://seamwise.example/schemas/case-history.v0.schema.json",
+  "title": "Case-history record (framework v1.7, Section 13.5)",
+  "description": "One case record as the self-audit reads it: the subset of the per-event record (document Table 9.1) used by Section 13.5. The contract a host system (CMMS, ERP, ticketing) must meet to feed the framework automatically. Draft (v0).",
+  "type": "object",
+  "required": [
+    "record",
+    "opened",
+    "layer",
+    "effective_band",
+    "source",
+    "recorded_by",
+    "recorded_at",
+    "last_observation",
+    "origin"
+  ],
+  "properties": {
+    "record": {
+      "type": "string",
+      "minLength": 1
+    },
+    "opened": {
+      "type": "string",
+      "format": "date"
+    },
+    "closed": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "layer": {
+      "enum": [
+        "micro",
+        "meso",
+        "macro",
+        "macro_socioeconomic",
+        "macro_political"
+      ],
+      "description": "Ecosystem layer of Table 2.1; sets the monitoring cadence: micro (operational, daily), meso (organizational, weekly), macro (business, monthly), macro_socioeconomic and macro_political (quarterly)"
+    },
+    "effective_band": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "Predicted effective band"
+    },
+    "realized_band": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 5,
+      "description": "Effective band realized at closure"
+    },
+    "criticality_floor": {
+      "type": "boolean"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "System or document the data come from"
+    },
+    "recorded_by": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recorded_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_observation": {
+      "type": "string",
+      "format": "date"
+    },
+    "origin": {
+      "type": "object",
+      "description": "Credibility: how each measure was obtained",
+      "properties": {
+        "time": {
+          "enum": [
+            "measured",
+            "estimated",
+            "assumed"
+          ]
+        },
+        "cost": {
+          "enum": [
+            "measured",
+            "estimated",
+            "assumed"
+          ]
+        },
+        "impact": {
+          "enum": [
+            "measured",
+            "estimated",
+            "assumed"
+          ]
+        },
+        "reach": {
+          "enum": [
+            "measured",
+            "estimated",
+            "assumed"
+          ]
+        },
+        "reversibility": {
+          "enum": [
+            "measured",
+            "estimated",
+            "assumed"
+          ]
+        }
+      },
+      "required": [
+        "time",
+        "cost",
+        "impact",
+        "reach",
+        "reversibility"
+      ],
+      "additionalProperties": false
+    },
+    "recurred": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "reordered": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

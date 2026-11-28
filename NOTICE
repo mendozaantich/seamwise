@@ -1,0 +1,35 @@
+Seamwise™ — reference implementation of "When Problems Collide"
+Copyright (c) 2026 Jorge R. Mendoza A.
+
+This product implements the framework described in:
+  Mendoza A., J. R. (2026). When Problems Collide: A Framework for Detecting, Sizing and Assigning
+  Ownership of Hybrid Problems in Organizations under Concurrent Change (Version 1.7) [Working paper].
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+Affero General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Affero General Public License (LICENSE) for more details.
+
+Section 13 of the AGPL applies: if you run a modified version of this software and let users interact
+with it over a network, those users must be able to obtain the corresponding source of your version.
+A separate written license from the copyright holder is available for anyone who cannot meet that
+condition (see COMMERCIAL-LICENSE.md).
+
+Any redistribution must keep this NOTICE, the LICENSE file and the copyright and SPDX headers in every
+source file. "Seamwise" is the author's trademark for this software and "When Problems Collide" identifies the
+author's framework; their use to identify other products or services requires the author's permission.
+The AGPL grants no rights in either name.
+
+Copyright record. Version 1.4.0 of this software was deposited with the U.S. Copyright Office on
+15 November 2026 as an unpublished computer program (service request 1-15305059131). Later versions are
+not covered by that registration, and the licence stated here governs this version.
+
+The framework document itself is a separate work, licensed under CC BY-NC-ND 4.0. The AGPL covers this
+software only.
+
+Use of artificial intelligence. The author conceived the framework, defined its rules, instruments, rule set,
+running case and the software's architecture and behaviour, and reviewed and accepted every change. A large
+language model (Claude, by Anthropic) assisted with code generation, tests and documentation under the author's
+direction, as declared in the framework document (Legal Notices, section 5). The AI system is not an author or
+co-author.

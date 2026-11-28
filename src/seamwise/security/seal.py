@@ -1,0 +1,186 @@
+# SPDX-FileCopyrightText: 2026 Jorge R. Mendoza A.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Ed25519 seals for the audit log and the panel archive (requires ``seamwise[security]``).
+
+The hash chain already makes tampering evident, but whoever controls the files could rewrite the whole
+chain. A seal closes that gap: it signs the chain's length and head with a private key held by the data
+steward, so a rewritten chain no longer matches a seal issued earlier. A seal over a prefix stays valid
+while the chain grows; new entries are reported, not rejected.
+
+Identity comes from the key, not from the seal: verify against the public key you trust (``trusted``);
+the public key embedded in the seal only proves that the seal was not altered after signing."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from ..errors import ValidationError
+from .chain import read_chain
+
+SEAL_FORMAT = "seamwise-seal-1"
+PASSPHRASE_ENV = "SEAMWISE_KEY_PASSPHRASE"  # noqa: S105 - name of an environment variable, not a secret
+
+
+def _crypto() -> Any:
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ed25519
+    except ImportError as exc:  # pragma: no cover - exercised only without the extra
+        raise ValidationError("sealing needs the optional extra: pip install seamwise[security]") from exc
+    return serialization, ed25519
+
+
+def _canon(obj: Any) -> bytes:
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _b64(b: bytes) -> str:
+    return base64.b64encode(b).decode("ascii")
+
+
+def key_id(public_raw: bytes) -> str:
+    return hashlib.sha256(public_raw).hexdigest()[:16]
+
+
+def generate_keys(out_dir: str | Path, name: str = "seamwise-seal") -> tuple[Path, Path]:
+    """Write <name>.key (PKCS#8 PEM, mode 0600, encrypted when SEAMWISE_KEY_PASSPHRASE is set) and
+    <name>.pub (PEM). Refuses to overwrite an existing key."""
+    serialization, ed25519 = _crypto()
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    priv_path, pub_path = out / f"{name}.key", out / f"{name}.pub"
+    if priv_path.exists():
+        raise ValidationError(f"{priv_path} already exists; refusing to overwrite a key")
+    key = ed25519.Ed25519PrivateKey.generate()
+    passphrase = os.environ.get(PASSPHRASE_ENV)
+    enc = (
+        serialization.BestAvailableEncryption(passphrase.encode("utf-8"))
+        if passphrase
+        else serialization.NoEncryption()
+    )
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, enc)
+    fd = os.open(priv_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(pem)
+    pub_path.write_bytes(
+        key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    )
+    return priv_path, pub_path
+
+
+def _load_private(path: str | Path) -> Any:
+    serialization, ed25519 = _crypto()
+    passphrase = os.environ.get(PASSPHRASE_ENV)
+    key = serialization.load_pem_private_key(
+        Path(path).read_bytes(), password=passphrase.encode("utf-8") if passphrase else None
+    )
+    if not isinstance(key, ed25519.Ed25519PrivateKey):
+        raise ValidationError("seal keys must be Ed25519")
+    return key
+
+
+def _public_raw(public_key: Any) -> bytes:
+    serialization, _ = _crypto()
+    raw: bytes = public_key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return raw
+
+
+def _load_public(path: str | Path) -> Any:
+    serialization, ed25519 = _crypto()
+    key = serialization.load_pem_public_key(Path(path).read_bytes())
+    if not isinstance(key, ed25519.Ed25519PublicKey):
+        raise ValidationError("seal keys must be Ed25519")
+    return key
+
+
+def _signed_part(seal: dict[str, Any]) -> bytes:
+    return _canon({k: v for k, v in seal.items() if k not in ("signature", "anchors")})
+
+
+def sign(target: str | Path, private_key: str | Path, *, signer_role: str = "data_steward") -> dict[str, Any]:
+    """Seal the current head of `target`. Returns the seal; `write_seal` stores it next to the target."""
+    chain = read_chain(target)
+    key = _load_private(private_key)
+    pub_raw = _public_raw(key.public_key())
+    seal: dict[str, Any] = {
+        "format": SEAL_FORMAT,
+        "target": chain.kind,
+        "target_name": Path(target).name,
+        "entries": chain.entries,
+        "head": chain.head,
+        "sealed_at": datetime.now(timezone.utc).isoformat(),
+        "signer_role": signer_role,
+        "key_id": key_id(pub_raw),
+        "public_key": _b64(pub_raw),
+    }
+    seal["signature"] = _b64(key.sign(_signed_part(seal)))
+    seal["anchors"] = []
+    return seal
+
+
+def seal_path(target: str | Path) -> Path:
+    p = Path(target)
+    return (p / "seal.json") if p.is_dir() else p.with_name(p.name + ".seal.json")
+
+
+def write_seal(target: str | Path, seal: dict[str, Any]) -> Path:
+    path = seal_path(target)
+    path.write_text(json.dumps(seal, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
+def load_seal(path: str | Path) -> dict[str, Any]:
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get("format") != SEAL_FORMAT:
+        raise ValidationError("not a Seamwise seal")
+    return data
+
+
+@dataclass(frozen=True)
+class SealCheck:
+    ok: bool
+    message: str
+    new_entries: int = 0
+    trusted_key: bool = False
+
+
+def verify(target: str | Path, seal: dict[str, Any], trusted: str | Path | None = None) -> SealCheck:
+    """Check the signature, that the chain still verifies and that it still contains the sealed head at
+    the sealed position. With `trusted`, the seal must also come from that public key."""
+    _, ed25519 = _crypto()
+    try:
+        chain = read_chain(target)
+    except ValidationError as exc:
+        return SealCheck(False, str(exc))
+    try:
+        pub_raw = base64.b64decode(seal["public_key"], validate=True)
+        signature = base64.b64decode(seal["signature"], validate=True)
+        ed25519.Ed25519PublicKey.from_public_bytes(pub_raw).verify(signature, _signed_part(seal))
+    except Exception:  # invalid key, encoding or signature: all mean the seal cannot be trusted
+        return SealCheck(False, "seal signature is invalid or the seal was altered")
+    if key_id(pub_raw) != seal.get("key_id"):
+        return SealCheck(False, "seal key id does not match its public key")
+    trusted_ok = False
+    if trusted is not None:
+        if _public_raw(_load_public(trusted)) != pub_raw:
+            return SealCheck(False, "seal was not issued with the trusted public key")
+        trusted_ok = True
+    if seal.get("target") != chain.kind:
+        return SealCheck(False, f"seal is for a {seal.get('target')}, target is a {chain.kind}")
+    n = int(seal["entries"])
+    if n > chain.entries or chain.heads[n - 1] != seal["head"]:
+        return SealCheck(False, "chain no longer contains the sealed head: it was rewritten or truncated")
+    extra = chain.entries - n
+    msg = f"seal valid: {n} entries sealed by key {seal['key_id']}"
+    if extra:
+        msg += f"; {extra} newer entries are not covered by this seal"
+    if not trusted_ok:
+        msg += "; signer identity not checked (pass the trusted public key)"
+    return SealCheck(True, msg, extra, trusted_ok)

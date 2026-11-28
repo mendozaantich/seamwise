@@ -1,0 +1,43 @@
+{
+  "ruleset_id": "wpc-1.1",
+  "framework_version": "1.1",
+  "description": "Canonical illustrative defaults of 'When Problems Collide' v1.1 (J. R. Mendoza A., 2026). Not validated constants.",
+  "boundary_convention": "lower-inclusive",
+  "archetype_tables": {
+    "time_hours": {
+      "steady_state": [2, 8, 24, 72],
+      "crisis_recovery": [0.3333333333333333, 2, 8, 24],
+      "high_change": [4, 24, 72, 168],
+      "startup": [24, 72, 168, 336]
+    },
+    "cost_pct": {
+      "steady_state": [0.1, 0.5, 2, 5],
+      "crisis_recovery": [0.5, 2, 8, 15],
+      "high_change": [0.3, 1, 3, 7],
+      "startup": [1, 3, 8, 15]
+    },
+    "impact_pct": {
+      "steady_state": [1, 5, 15, 30],
+      "crisis_recovery": [5, 15, 35, 60],
+      "high_change": [2, 8, 20, 40],
+      "startup": [5, 15, 30, 50]
+    }
+  },
+  "reach": {"b2_units": 1, "b3_units": 2, "b4_units": 4, "b4_external": 1, "b5_external": 2},
+  "calibration": {"robust_z_boundaries": [0.5, 1, 2, 3], "mad_scale": 1.4826, "min_sample": 30, "drift_tolerance": 0.5},
+  "escalation": {"min_composite": 3, "structural_plus2_reach_band": 4},
+  "convergence": {"band": 4, "count": 2},
+  "criticality": {"critical_process_floor": 4, "safety_harm_band": 5},
+  "collision": {"primary_min_band": 3, "secondary_min_band": 4},
+  "deep_trigger": {"effective_band": 4, "reach_band": 4, "reversibility_band": 4},
+  "congruence": {"over_reaction_gap": 2},
+  "trigger_rule": {"single_band": 4, "consecutive_band": 3, "consecutive_count": 2, "run_length": 6},
+  "rhythm": {"cv_limit": 0.3, "min_occurrences": 6},
+  "response_tiers": {
+    "1": ["Local owner handles it in the routine flow; log only", "None beyond routine"],
+    "2": ["Local owner; team lead informed; fix within the normal cycle", "Next routine review"],
+    "3": ["Named owner; time-boxed corrective plan; Light Mode sufficient", "Weekly"],
+    "4": ["Cross-functional response team; Deep Mode assessment; director-level sponsor", "Twice weekly"],
+    "5": ["Executive sponsor; dedicated task force; resonance-control plan", "Daily until the effective band falls below 3"]
+  }
+}

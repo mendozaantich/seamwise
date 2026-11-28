@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite both the software and the framework document."
+title: "Seamwise: reference implementation of the When Problems Collide framework"
+version: 1.5.1
+date-released: 2026-11-27
+license: AGPL-3.0-or-later
+license-url: "https://www.gnu.org/licenses/agpl-3.0.html"
+repository-code: "https://github.com/mendozaantich/seamwise"
+url: "https://github.com/mendozaantich/seamwise"
+type: software
+authors:
+  - family-names: "Mendoza A."
+    given-names: "Jorge R."
+    email: "mendozaantich@gmail.com"
+    orcid: "https://orcid.org/0009-0002-7380-9532"
+    alias: "Jorge R. Mendoza A."
+keywords:
+  - hybrid problems
+  - problem collision
+  - concurrent organizational change
+  - ordinal sizing
+  - problem ownership
+  - multi-epicenter
+  - ripple effect
+  - continuous improvement
+preferred-citation:
+  type: report
+  title: "When Problems Collide: A Framework for Detecting, Sizing and Assigning Ownership of Hybrid Problems in Organizations under Concurrent Change"
+  authors:
+    - family-names: "Mendoza A."
+      given-names: "Jorge R."
+  year: 2026
+  version: "1.7"
+  url: "https://ssrn.com/abstract=7738839"
+  # doi: "10.5281/zenodo.XXXXXXX"   # add after deposit

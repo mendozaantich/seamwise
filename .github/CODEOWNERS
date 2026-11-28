@@ -1,0 +1,6 @@
+# Every change needs the owner's review.
+*                              @mendozaantich
+/src/seamwise/rulesets/        @mendozaantich
+/src/seamwise/sops/            @mendozaantich
+/schemas/                      @mendozaantich
+/LICENSE /NOTICE /CLA.md /COMMERCIAL-LICENSE.md /PROVENANCE.md   @mendozaantich

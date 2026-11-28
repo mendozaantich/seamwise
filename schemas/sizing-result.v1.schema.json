@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mendozaantich/seamwise/schemas/sizing-result.v1.schema.json",
+  "title": "Seamwise SizingResult (schema_version 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "problem_id", "archetype", "root_cause", "base_bands", "composite_base_band",
+               "driven_by_primary", "escalation_step", "escalation_deferred", "primary_convergence",
+               "criticality_floor_applied", "effective_band", "label", "traffic_light", "deep_mode_mandatory",
+               "trace", "provenance"],
+  "$defs": {"band": {"type": "integer", "minimum": 1, "maximum": 5}},
+  "properties": {
+    "schema_version": {"const": 1},
+    "problem_id": {"type": "string"},
+    "archetype": {"enum": ["steady_state", "crisis_recovery", "high_change", "startup"]},
+    "root_cause": {"enum": ["human", "process", "technical", "structural"]},
+    "base_bands": {
+      "type": "object", "additionalProperties": false,
+      "required": ["time", "cost", "impact", "reach", "reversibility"],
+      "properties": {"time": {"$ref": "#/$defs/band"}, "cost": {"$ref": "#/$defs/band"},
+                     "impact": {"$ref": "#/$defs/band"}, "reach": {"$ref": "#/$defs/band"},
+                     "reversibility": {"$ref": "#/$defs/band"}}
+    },
+    "composite_base_band": {"$ref": "#/$defs/band"},
+    "driven_by_primary": {"type": "boolean"},
+    "escalation_step": {"type": "integer", "minimum": 0, "maximum": 2},
+    "escalation_deferred": {"type": "boolean"},
+    "primary_convergence": {"type": "integer", "minimum": 0, "maximum": 1},
+    "criticality_floor_applied": {"type": "boolean"},
+    "effective_band": {"$ref": "#/$defs/band"},
+    "label": {"enum": ["Low", "Moderate", "Significant", "Severe", "Critical"]},
+    "traffic_light": {"enum": ["green", "amber", "red"]},
+    "deep_mode_mandatory": {"type": "boolean"},
+    "trace": {"type": "array", "items": {"type": "string"}},
+    "provenance": {
+      "type": "object", "additionalProperties": false,
+      "required": ["ruleset_id", "ruleset_sha256", "ruleset_canonical", "input_sha256"],
+      "properties": {
+        "ruleset_id": {"type": "string"},
+        "ruleset_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "ruleset_canonical": {"type": "boolean"},
+        "input_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  }
+}

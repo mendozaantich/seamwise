@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://seamwise.example/schemas/data-contract.v0.schema.json",
+  "title": "Data contract of a catalyst feed (framework v1.7, Section 12.7)",
+  "description": "What a feed may bring for one catalyst: source, declared fields with type, unit and data class, ecosystem layer, feed mode and channel. Seamwise reads or receives only what a contract declares; other fields are dropped and counted, and rows that fail a check go to quarantine.",
+  "type": "object",
+  "required": [
+    "contract_id",
+    "catalyst",
+    "source",
+    "owner",
+    "layer",
+    "mode",
+    "channel",
+    "fields"
+  ],
+  "properties": {
+    "contract_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "catalyst": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Indicator of the catalyst register (Section 2.3)"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Source system, or publisher of an external series"
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1
+    },
+    "layer": {
+      "enum": [
+        "micro",
+        "meso",
+        "macro",
+        "macro_socioeconomic",
+        "macro_political"
+      ],
+      "description": "Ecosystem layer of Table 2.1; sets the cadence and the currentness check"
+    },
+    "mode": {
+      "enum": [
+        "manual",
+        "semiautomatic",
+        "automatic"
+      ]
+    },
+    "channel": {
+      "enum": [
+        "form",
+        "locker",
+        "connector",
+        "external"
+      ]
+    },
+    "origin": {
+      "enum": [
+        "measured",
+        "estimated",
+        "assumed"
+      ],
+      "default": "measured"
+    },
+    "window_utc": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 24
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "Automatic feeds: hours [start, end) in which the source may be read"
+    },
+    "series_id": {
+      "type": "string",
+      "description": "External series identifier at the publisher (external channel only)"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "notes": {
+      "type": "string"
+    },
+    "fields": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "number",
+              "date",
+              "text",
+              "category"
+            ]
+          },
+          "unit": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean",
+            "default": true
+          },
+          "restricted": {
+            "type": "boolean",
+            "default": false,
+            "description": "Restricted data class (Table 12.5): must arrive encrypted at source"
+          },
+          "minimum": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Physical validity only; never a filter on magnitude"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "description": "Must include 'observed_on' (date) and 'value' (number)"
+    }
+  },
+  "additionalProperties": false
+}

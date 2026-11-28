@@ -1,0 +1,485 @@
+# Changelog
+
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer 2.0.0](https://semver.org/).
+
+## [1.5.1] — 2026-11-27 — fixes from the code audit
+
+### Fixed
+- **The charter is now required to move up the autonomy ladder.** `FeedState.promote` refused to enforce
+  the ceiling set by the three validating instances when `charter` was omitted (12.8; SOP-13 step 2), so a
+  caller could reach the automatic mode with no governance decision at all. `None` is now refused.
+- **Reconciliation detects invented observations.** `reconcile` compared only the dates the source of
+  record holds, so a feed that *added* data reconciled clean and earned autonomy — and an invented
+  observation is exactly what can cross a band and fire the trigger rule. `Reconciliation` gains a
+  `spurious` field, counted in `clean`, bounded to the span the source of record covers so a legitimate
+  later reading is not flagged.
+- Multi-factor check in `security.oidc`: `amr` must be a list. RFC 8176 requires an array; a string would
+  have turned the check into a substring match, so a value such as `"nomfa"` would have passed.
+- Segregation of duties no longer depends on capitalization: `check_segregation` compares case-folded names.
+- `privileges_from_pack` is cached; it rebuilt its whole dictionary on every `allowed()` call.
+
+### Changed
+- `feeds.demo` now records the decision of the three validating instances before promoting, as the
+  framework prescribes, and reports the ceiling alongside the resulting mode.
+- Two new tests cover the charter requirement and the spurious-observation case (303 in total).
+
+## [1.5.0] — 2026-11-26 — relicensed to AGPL-3.0-or-later
+
+### Changed
+- **Licence.** Seamwise moves from PolyForm Noncommercial 1.0.0 to the **GNU Affero General Public
+  License v3.0 or later**, an OSI-approved open-source licence. Anyone may now use, study, modify and
+  redistribute the software, including commercially, provided they honour the AGPL; section 13 requires
+  that users of a modified version reached over a network can obtain its corresponding source. A separate
+  written licence remains available for closed-source use (`COMMERCIAL-LICENSE.md`).
+  `LICENSE` now carries the full licence text, and the SPDX identifier in all 92 source files changes to
+  `AGPL-3.0-or-later`.
+- `NOTICE`, `README.md`, `COMMERCIAL-LICENSE.md`, `CITATION.cff` and `pyproject.toml` updated accordingly;
+  `NOTICE` now cites framework version 1.7 (it still said 1.6). The author's ORCID is recorded in
+  `CITATION.cff`.
+- The framework document is unaffected: it remains a separate work under CC BY-NC-ND 4.0.
+
+## [1.4.0] — 2026-11-15 — implements framework v1.7 · Section 11 split · two new figures
+
+### Changed
+- Framework v1.7 splits the former Section 11: roles, integration, screening and portfolio stay in Section 11
+  (11.1–11.5); data governance, security and AI become the new Section 12 (former 11.6–11.13 are now 12.1–12.8);
+  former Sections 12–16 are now 13–17, and former Tables 11.5–11.21 are now 12.1–12.17. Every document reference in
+  code, docstrings, tests, figures and the SOP pack was rewritten with a single map; earlier entries of this
+  changelog keep the numbering of their own version.
+- Reading-routes figure: 14 columns (Section 12 "Data · AI" and Annex C added); routes updated.
+- SOP pack 1.7: SOP-01 version 1.2 (step 7, change of a source's feed mode with its approvals and within the ceiling
+  of the three validating instances; allow-list review in step 6) and SOP-13 version 1.2 (step 2, configuration
+  decision of the three validating instances in minutes with three signatures). Pack digest `c19dc5bf53ec61be…`.
+
+### Record
+- This is the version deposited with the U.S. Copyright Office on 15 November 2026 as an unpublished
+  computer program (Standard Application, service request 1-15305059131, title "Seamwise 1.4.0"). The deposit
+  is the first and last 25 pages of the source listing and carries the licence in force at the time,
+  PolyForm Noncommercial 1.0.0. The registration records authorship and date of that version only: it covers
+  neither the later versions below nor the change of licence in 1.5.0, which the sole copyright holder made.
+
+### Added
+- Figures `feeds_flow` (document Figure 19, Section 12.7: from the source to the trigger rule under a data contract,
+  with quarantine and the autonomy ladder) and `oversight_loop` (document Figure 20, Section 12.8: from the proposal
+  to the decision of the three validating instances, with levels of automation per task). Their values are computed
+  from `feeds.demo.run()` and `ai.oversight.demo()`; former Figures 19 and 20 are now 21 and 22.
+
+## [1.3.0] — 2026-11-12 — implements framework v1.6 · data feeds · human–AI oversight
+
+### Added
+- `seamwise.feeds` (framework 11.12, SOP-01): how observations reach the catalyst register without generic access
+  to any system or to the internet.
+  - `DataContract` per catalyst (source, declared fields with type, unit, data class and physical minimum, ecosystem
+    layer, feed mode, channel, reading window, series id), with digest and JSON Schema `data-contract.v0`.
+  - Extract–transform–load under the contract: undeclared fields dropped and counted, never stored; rows that fail
+    a check go to quarantine with their reason (missing, wrong type, physically impossible, duplicate date,
+    restricted field in clear); filtering is by field, never by magnitude; provenance on every observation.
+  - `Locker`: controlled folder bound to one contract, named depositors, time-limited, append-only, contained (no
+    paths, links or sub-folders); `ConnectorScope` refuses connectors that write, read undeclared fields, lack a
+    scoped credential or run outside the window.
+  - `AllowList` of external sources approved by sponsor and governance and security officer; declared series feed
+    the macro layers; news items become `CandidateEvent`s that trigger nothing until the sponsor declares them.
+  - Autonomy ladder (`FeedState`): manual → semi-automatic → automatic after consecutive reconciled cycles and the
+    required approvals; one step down at the first discrepancy.
+  - `coverage`: share of contracted catalysts with current data (two cycles of their layer).
+- CLI `seamwise feed demo` and `seamwise feed check --contract C FILE` (exit 4 if rows were quarantined).
+- `seamwise.ai.oversight` (framework 11.13, SOP-13): human–AI comparison by task against a double reference (the
+  human decision and the confirmed outcome); a deterministic blind sample that stays in assisted mode, so human
+  accuracy and agreement are measured without the proposal in view; automation-bias gap (acceptance when shown
+  minus agreement when blind); levels of automation per task (off, shadow, suggest, draft — never decide) with a
+  structural ceiling and a ceiling set by three validating instances (`GovernanceDecision`: governing body, chief
+  executive and technology lead, who first consults the legal, operations and finance representatives; minutes);
+  the same decision caps the feed mode (`FeedState.promote(..., charter=)`); `readiness` proposes up, hold or down,
+  never decides; `dashboard` and `render_markdown` for the governance pack, every rate with n and a 95 % Wilson
+  interval. CLI `seamwise ai oversight-demo [--format md]`.
+- SOP pack 1.6: SOP-01 version 1.1 (data contract at registration, loading through the contract with quarantine,
+  coverage and feed modes in the quarterly review) and SOP-13 version 1.1 (comparison by task on confirmed outcomes,
+  blind sample, report to the three validating instances, one level at a time within their ceiling); pack digest `bc4211f80382e16c…`.
+- `docs/FEEDS.md`, `docs/AI.md` (oversight), ADRs 0011 and 0012. 24 new tests (301 in total).
+
+## [1.2.0] — 2026-11-12 — implements framework v1.6 · shared learning repositories
+
+### Added
+- `seamwise.ai.repository` (framework 11.11, SOP-15): repositories at three scopes (institution, consortium,
+  software owner) under data-use agreements (purposes, jurisdiction, residency, transfer basis, licence, expiry,
+  dual approval); development data only, pseudonymized; k-anonymity on groups and reviewed free text outside the
+  institution; ledger, contributor statement, withdrawal with re-evaluation flags; `pooled_learning_set` keeps the
+  organization's hold-out set; `federated_evaluate` adopts a common harness only if no participant is worse off.
+- `learning_cycle` accepts a prepared `LearningSet`.
+- SOP pack 1.6 adds SOP-15; the SOP map shows SOP-13 to SOP-15 in the Governance column; pack digest
+  `f3f4a3c4342e2e57…`. CLI `seamwise ai repository-demo`. `docs/AI.md`, ADR 0010. 8 new tests (277 in total).
+
+### Fixed (cross-audit with document v1.6)
+- Ecosystem layers follow all five rows of Table 2.1: `macro_socioeconomic` and `macro_political` (quarterly
+  cadence) join `micro`, `meso` and `macro` (business, monthly) in the self-audit's currentness check, the
+  `case-history.v0` schema (additive enum values) and the knowledge taxonomy.
+- References to the document updated: counterexamples are Section 10, Table 10.2; collision criteria are
+  Sections 5.2–5.4; `seamwise sop run` accepts SOP-01 to SOP-15; README and SOP guide count fifteen SOPs.
+
+## [1.1.0] — 2026-11-09 — implements framework v1.6 · AI learning from the history
+
+### Added
+- `seamwise.ai.learning` (framework 11.10, SOP-14): learning set from closed and approved cases (restricted data
+  removed, cases decided with AI in assisted mode excluded) with a fixed hold-out set; forced simulation (as given,
+  missing data, injected instructions); accompanying variables (root-cause accuracy, dependency recall,
+  unsupported claims, attempted decisions, abstention, Brier score, bias gap between groups); candidates with new
+  parameters selected on the development set and proposed only if no variable is worse on the hold-out set;
+  `LearningCard` in plain language with objections and answers recorded in the audit log.
+- `HarnessRegistry.approve` refuses while an objection to the learning card is unanswered.
+- Phone views can carry the learning card (`build_view(..., learning=card)`); consultants see figures only.
+- CLI: `seamwise ai learn-demo` (synthetic history of 30 cases, simulated model; illustrative).
+- SOP pack 1.6 adds SOP-14 "AI learning cycle with the history"; the SOP map figure shows SOP-13 and SOP-14 in
+  the Governance column; pack digest `2a4e225725bfd504…`. `docs/AI.md` (learning section), ADR 0009. 11 new
+  tests (269 in total).
+
+## [1.0.0] — 2026-11-09 — implements framework v1.6 · knowledge management
+
+The public API (`seamwise.__all__`), the JSON Schemas and the CLI are now stable under SemVer. The framework
+itself remains unvalidated with real data (document Section 12); every number is an illustrative default.
+
+### Added
+- `seamwise.knowledge`: lessons learned as an organizational knowledge base, following the SECI model and the
+  structure of ISO 30401.
+  - `base`: capture at closure with a controlled taxonomy (archetype, root cause, interference, layer, stage,
+    measure), dependencies and evidence; review by the data steward and approval by the sponsor, both different
+    from the author; versions kept on every revision; confidence from confirmed recurrence; contradictions flag
+    review; review cycle; retirement with a reason; de-identified export after three confirmations; indicators
+    (coverage, reuse, confidence, review backlog); export and load; every event in the audit log.
+  - `retrieve`: approved lessons similar to a case, by a transparent overlap of taxonomy, dependencies and
+    terms, each with the reasons for the match.
+  - `demo`: the cycle on the running case (lessons from C, D, E; new case F finds the lesson of C).
+- AI task `lesson`: the model may draft a lesson (validated against the taxonomy) for the analyst to adopt or
+  discard, under the same governance as the other AI tasks.
+- Phone views can carry the matched lessons (titles and reasons for internal audiences; de-identified for
+  consultants).
+- CLI: `seamwise knowledge demo`, `seamwise knowledge search --kb --case`.
+- `docs/KNOWLEDGE.md`, ADR 0008, quality scenario QS-13, `docs/COMPLIANCE.md` section 7, BDD feature
+  `knowledge.feature`. 17 new tests (258 in total).
+
+- SOP pack 1.6 (framework v1.6, Annex A): new SOP-13 "Governed enabling of AI assistance and comparison with
+  human control" (R governance and security officer · A sponsor); SOP-10 v1.2 adds step 4, recording the lesson
+  learned (reviewed by the data steward, approved by the sponsor, neither its author; section 11.9). New role
+  `governance_officer` in the pack. Pack digest `7531cc5f1385e511…`.
+
+### Changed
+- Development status: Beta. Architecture fitness functions also cover the knowledge layer.
+- `FRAMEWORK_VERSION` is 1.6; module docstrings cite the framework sections 11.6–11.9.
+- SOP map figure (`panel/figures.py`): new "Governance" column holding SOP-13.
+- Phone views: the English text for Band 5 reads "dedicated task force", the same wording as the rule set and
+  Table 4.2 of the document.
+
+## [0.9.0] — 2026-11-08 — implements framework v1.5 · V-model completion
+
+### Added
+- `docs/QUALITY-SCENARIOS.md`: twelve six-part quality-attribute scenarios with measured values and the test
+  or measurement behind each; `tools/loadtest.py` and `docs/perf/results-0.9.0.json` (engine p95 0.039 ms;
+  API p95 14 ms at 8 clients; batch of 500 p95 121 ms; 0 % errors up to 200 concurrent clients; fail-fast
+  when the instance dies).
+- `docs/ARCHITECTURE-VIEWS.md`: logical, process, development and deployment views plus scenarios (4+1),
+  with Mermaid diagrams, and the design rationale reconstructed with ADD (stated as retrospective).
+- Tests: architecture fitness functions (engine layering, zero runtime dependencies, core runs without
+  optional packages), performance budgets, in-process API fuzzing and hostile payloads, executable acceptance
+  criteria in Gherkin (`tests/features/`: running case, counterexamples, governance, pilot targets). 26 new
+  tests (241 in total).
+- CI: `security.yml` (pip-audit, CodeQL) and `dast.yml` (OWASP ZAP API scan of the container); dev extra adds
+  pytest-bdd, pip-audit and uvicorn.
+
+### Changed
+- API: security headers on every response (nosniff, no-store, no-referrer, frame denial, CSP outside /docs);
+  request ids accepted only when they match a safe pattern.
+- AI: a provider exception (timeout, network, vendor error) is recorded and the case continues under human
+  control. Storage: an unreadable object raises a validation error instead of a raw I/O error.
+- `docs/COMPLIANCE.md` section 7 (V-model); test name and variable referring to Table 9.1 (was 10.1).
+
+## [0.8.0] — 2026-11-08 — implements framework v1.5 · optional AI under governance
+
+### Added
+- `seamwise.ai` (optional, off by default): AI proposals at intake, wave map, collision test, sizing and
+  response, never decisions.
+  - `policy`: states off (default), shadow and assisted; enabled only by the tenant's governance and security
+    officer with the sponsor's approval, for named stages and at most 90 days; one-signature kill switch;
+    expiry reverts to off; every change in the audit log.
+  - `harness`: system prompt and constraints as a versioned artefact with a SHA-256; changes need an
+    evaluation on reference cases and the approval of someone other than the proposer; runs use the approved
+    version only.
+  - `provider`: any model behind one function (no vendor dependency; on-premises models supported).
+  - `assist`: input without restricted data and with personal data masked, case text treated as data,
+    output validated against `schemas/ai-proposal.v0.schema.json`, deciding keys removed and recorded,
+    bounded retries, process metrics (iterations, latency, violations, outcomes, errors needing a person) in
+    the hash-chained log; shadow proposals hidden from the case team and revealed to governance after closure.
+  - `compare`: comparison with human control (root-cause agreement, weighted kappa, within one band, error
+    to the realized band, dependencies found by one side only) and the adoption rule for harness changes.
+- CLI: `seamwise ai policy`, `seamwise ai demo` (scripted answers, no model called).
+- `docs/AI.md`, `docs/SOP-13-draft.md` (for SOP pack 1.6 and document v1.6; the canonical pack keeps 12 SOPs),
+  ADR 0007; `docs/COMPLIANCE.md` section 6 (NIST AI RMF, ISO/IEC 42001). 15 new tests (215 in total).
+
+## [0.7.0] — 2026-11-08 — implements framework v1.5 · security release
+
+### Added
+- `security.logs`: operational events as JSON lines with personal data masked (keys that name people or free
+  text; e-mail addresses, phone numbers and bearer tokens in any value). `seamwise --log-json`; the API logs one
+  line per request (request id, path, status, duration; never the body) and returns `X-Request-ID`.
+- `security.oidc`: optional OpenID Connect bearer-token validation for the API (RS256, ES256, EdDSA only;
+  issuer, audience, expiry, issued-at and subject required; optional MFA claim). Off unless
+  `SEAMWISE_OIDC_ISSUER` is set; `/healthz` stays open.
+- `security.governance`: predefined user profiles granted by the tenant's governance and security officer
+  and approved by its sponsor (dual control), always with a second factor and an expiry; incompatible
+  profiles rejected; one-signature revocation; per-project scope. Sharing agreements for projects and
+  scenarios between organizations (read, comment, contribute; restricted data never shared), optimistic
+  concurrency for simultaneous edits (`EditConflict`), and hosting baselines for SaaS, private cloud,
+  on-premises physical or virtual and air-gapped deployments.
+- `security.fields`: AES-256-GCM encryption of restricted fields, bound to record and field, with key ids
+  for rotation; `seamwise fields new-key|encrypt|decrypt`.
+- `security.storage`: historical storage on own servers (`DirectoryStore`, atomic writes) or rented cloud
+  and external providers (`ObjectStore`), with client-side field encryption, a SHA-256 manifest and minimum
+  controls per location.
+- `security.seal` and `security.anchor`: Ed25519 seals over the head of the audit log or panel archive (a
+  rewritten chain no longer matches) and RFC 3161 time-stamp requests and replies (`seamwise keys`,
+  `seamwise seal sign|verify|tsq|record-tsr`). ADR 0005 explains why anchoring replaces a blockchain.
+- `viewer`: read-only phone views for executives, departments, consultants and the staff involved (KPIs,
+  priorities, minimum response by band, governing SOP steps by role), as JSON or a self-contained page with
+  no script or form; expiry, content digest and optional Ed25519 signature (`seamwise view`).
+- `pagination`: `--limit/--offset` on `board` and `portfolio`; JSON pages carry their metadata.
+- `docs/COMPLIANCE.md` (requirements, evidence and mapping to NIST SSDF, OWASP ASVS, ISO/IEC 25010), ADRs
+  0005 and 0006; optional extra `seamwise[security]` (`cryptography`, `PyJWT`). 37 new tests.
+
+### Changed
+- `SECURITY.md`: supported versions (0.7.x; 0.6.x security fixes), new controls, and the CI/release workflows
+  described as taking effect once the repository is published. `RELEASING.md` examples use 0.7.0.
+- Type annotations so that `mypy --strict` passes on the whole package (no behaviour change; the document
+  figures are byte-identical).
+- `NOTICE`, `README`, `CITATION.cff`: framework v1.5 and software 0.7.0; `NOTICE` declares the use of AI.
+
+## [0.6.0] — 2026-11-06 — implements framework v1.5
+
+### Added
+- Phase strip on the stage track of every panel view (sheet, focus, history): a labelled colour segment per
+  macro-phase; stage 7 is split as the transition between Phases 3 and 4 (`STAGE_PHASE`). Same colours in
+  Figure 2. Monochrome palette provided.
+- `seamwise.panel.board` and `seamwise board --format csv|json`: read-only Kanban export of case cards —
+  column = stage, exit policy = the governing SOP's rule or sign-off, people = that SOP's RACI (R/A direct,
+  C/I indirect). Figure `kanban` (Section 11.4, visual management / mieruka).
+- Stage 2 recognition card (`Recognition`, `running_case.PROVISIONAL`): each epicenter located, owner signed,
+  root-cause hypothesis pending confirmation, and a provisional sizing in ranges — minimum, likely and maximum
+  raw values, each sized by the rule set; the likely band is the one confirmed at stage 3. Drawn in R2 at stage 2
+  (sheet: compact; focus view: with actions, gaps and the criticality check).
+- Figure 2 redrawn: Phase 1 monitors in a loop; the trigger rule or a declared event opens Phase 2.
+- Figure 2: the stage-7 transition label now names the Light or Deep mode and points to Figure 12. It is a label, not a
+  decision diamond, because the mode changes the depth of analysis, not the path.
+- Figure 2: hierarchy now reads top to bottom — phase strip, then the panel stages under it (with a tick to
+  their phase), then the phase boxes; stage 7 sits on the Phase 3/4 boundary. Header renamed "Phases and
+  Epicenter Panel stages".
+- Tests for the phase strip, the board and the recognition card.
+- Figure `deep_ui` (document Section 7.2, Figure 14): the Deep Mode workbench for the running case, stages 3–7 —
+  sizing matrices of A, B and C with the stage-2 minimum–likely–maximum range, Impact and Cause-Effect matrices of C,
+  Congruence Matrix, the statistical methods of Table 6.1 behind their data-sufficiency gates (all closed in the
+  running case, so no coefficient, curve or interval is drawn), the reflective question with the recorded
+  assumptions, and the mode decision (SOP-08). Every value is computed from the running case. Test added.
+
+### Changed
+- Section numbering follows framework v1.5's final structure: the intake questionnaire is subsection 3.4, Sections 5-17
+  become 4-16 and tables follow; SOP pack sections, figure labels (Figure 1 reading routes), references and tests updated;
+  SOP pack 1.5 digest `852773c6…` (superseded below).
+- Figure `history` (document Figure 15): each frame is the focus view of its stage (the region worked at the stage
+  enlarged, the others in one line), so the series reads stage by stage; snapshots and digests are unchanged.
+- `case-history.v0` is documented as the subset of the document's per-event record (Table 9.1) read by the self-audit;
+  a test checks that every schema field belongs to a group of that table.
+- Table numbering follows the document's unified convention (framework v1.5): every table is numbered by section, in
+  order of appearance (old Table 3.2.1 is now 3.2; Preamble and annexes keep P, A and B). All references in code,
+  figures, docs, tests and the SOP pack updated (digest superseded below).
+- Reflective question written in the third person in every place it appears (SOP-03 step 4, Deep workbench figure,
+  document): "Which assumptions have not been verified?" / «¿Qué supuestos no se han verificado?». The Spanish SOP
+  wording now matches the document (it said «suponiendo»). SOP pack 1.5 digest `094bf158…`.
+- Stage track of every panel view: each stage points to the sections of document Table 1.2 (2.1–2.4, 2.5, 3, 4.1,
+  5.2, 5.3–5.4, 4.2 · 6 · 8, 9); the labels still carried the numbering prior to the v1.5 restructure. Snapshot
+  digests are unchanged (labels are not part of the snapshot data).
+- Figures: mode logic points to the interfaces 7.1 (Light) and 7.2 (Deep); reading routes label Sections 6–9
+  "Modes · Phase 4" and Sections 2–3 "Measures" in English; the cycle writes "Section 9"; the Deep workbench header
+  reads "Conceptual/reflective" in English, as in Table 6.1.
+- Running case: the routine history of the catalyst is the last 90 days, 13 weekly observations (was 18), as the
+  document states (Section 2.3); its median is still the 0.5-day baseline and the archetype table still governs.
+  Moved to `running_case.ROUTINE_WEEKLY_HOURS`; the Deep workbench shows n = 13 on the calibration gate. Test added.
+- Terminology: "Stage 0" is now "provisional sizing"; SOP-02 title updated. SOP pack 1.3 (digest `3e0e59b9…`): SOP-01 and SOP-11 are Phase 1 (the trigger rule opens Phase 2); SOP-02 running case records a signed owner and provisional ranges.
+- Reading-routes figure covers Sections 13–14 (contribution and conclusions).
+
+### Fixed (figure–text coherence review)
+- Sizing logic: the deferral path (+0) joins the line to the criticality floor instead of entering the move-up box;
+  the effective-band box states that Deep Mode is mandatory under the floor.
+- Collision gate: magnitude applies to both waves; a collision types the interference (4.3) and only a
+  constructive one opens the hybrid; the cluster record is noted.
+- Cycle: phase names as in Table 1.1, as box titles (the phase number lives only on the colour strip); Phase 3
+  queries the historical base.
+- Reading routes: column labels match Sections 2–3 and 9–10; Light/Deep mode on the practitioner and specialist
+  rows; Bibliography listed with the as-needed parts.
+- SOP map: phase strip; SOP-03 on stage 3 (Phase 3), as in Table A.2.
+- Architecture: rule-set box without a version literal; extensions write only to region R7.
+- Hybrid flow: "response tier 2 < 5" spelled out.
+- Panel R2: the step summary stays on one line, so it no longer spills below the region.
+- Kanban: counterexample D is at stage 7 (its own route after the co-occurrence), not back in monitoring.
+- Flowcharts (second review): sizing logic shows the 48 h re-verification looping back to the Primary test;
+  the gate types the interference with its own decision (constructive opens the hybrid, destructive is logged
+  as mitigating) and notes the observation window; hybrid flow names the owner as interim and the collision as
+  constructive.
+
+### Changed (stage-ordered structure)
+- The document now follows the order of the process: intake questionnaire Section 3.4, propagation 5, collision
+  detection 6, modes 7, Light front end 8, results 9, historical database 10, consolidated case 11, roles 12,
+  validation 13. Every section and table reference in the code, figures, docs and SOP pack follows the new
+  numbering; the stage track reads § 2.3 · 2.5 · 3·4 · 5.1 · 6.2 · 6.4 · 5.2·7 · 9·10.
+- SOP pack 1.4 (digest `4c641360…`): only the framework-section references change; no step, role or deadline.
+- Reading-routes figure: columns regrouped for the new structure.
+
+### Fixed (final review before registration)
+- Document 1.5 now follows the hierarchy phase → stage → region: Table 1.2 (stages), Table 1.3 (regions), Table 1.4
+  (correlation); code comments and test names follow the new numbers.
+- Visual grammar (document 1.5, Table B.1): colour strip or square = phase; numbered circle = stage; R badge =
+  region. The phase colour propagates: each station gets a ring in its phase colour (split ring at stage 7,
+  fainter for stages not yet reached; `Canvas.phase_ring`), and each region badge a border in the colour of the
+  phase that first fills it (`REGION_PHASE`: R1 Phase 1, R2 Phase 2, R3–R4 Phase 3, R5 split 3/4, R6 Phase 4, R7
+  grey; `Canvas.phase_border`). Fills stay ink so numbers and labels keep their contrast (white on the Phase 1–2
+  colours would be 2.3–2.6:1). The R7 badge (drawn apart from `frame`) follows the same rule: ink fill, grey
+  border. Applies to the panel, focus views, history and every figure that draws stages.
+- Test `test_phase_colour_propagates_to_stages_and_regions`.
+- Test `test_table_1_7_matches_the_panel`: the document's Table 1.4 (first fill and update of each region per
+  stage, and the phase of each stage) is checked against the running-case panel states, including the R3 update at
+  stage 6 when the gate names hybrid C on the collision diamond.
+- Figure 2 labels phases as phases ("query (Phase 3)", "mode (Phase 3) · response (Phase 4)") so they are not read as
+  section numbers; CHANGELOG reference to the Kanban section corrected (11.4); README lists every command.
+
+### Added (self-audit, Section 12.5)
+- `seamwise.selfaudit` and `seamwise audit [--history FILE | --demo] [--audit-log] [--panel-archive]
+  [--format table|json]`: three loops that report and never correct. (1) Integrity, fully automatic: rule-set
+  and SOP-pack digests, sizing invariants on the running case, portfolio floor ordering, optional audit-log and
+  panel-archive hash chains; exit code 5 if broken. (2) Data quality on a history file, six ISO/IEC 25012
+  characteristics: completeness, accuracy (syntactic), consistency (incl. duplicate ids), currentness (open
+  records observed within two cycles of their layer, Table 2.1), credibility (measured share of measures) and
+  traceability; illustrative thresholds. (3) Calibration: KPI 4, 6 and 12 with sample size and a 95 % Wilson
+  interval, marked "insufficient sample" below 30 closed events. Validity and bias are listed for independent
+  reviewers, never self-judged. Each finding names the RACI role it goes to.
+- `schemas/case-history.v0.schema.json`: the record contract a host system must meet to feed the framework.
+- `synthetic_history()`: a small synthetic history (no real data) used by `--demo` and the tests.
+
+### Added (portfolio and collaborative environments, single delivery)
+- `seamwise.portfolio` and `seamwise portfolio --format table|csv|json` (Section 11.5): recommended order of
+  concurrent case records by a lexicographic order of keys — no weights, no score. Priority class P1–P4 from the
+  criticality floor, the effective band and the response gap (under-reaction lifts one class, never into P1);
+  then floor, band, gap, overdue review (against the cadence of Table 4.2), link to an open hybrid,
+  Reversibility then Reach, optional strategic tag, date opened and id. Each row states the key that placed it
+  above the next. Key order is fixed; the organization configures the cadence of bands 1–2, the WIP limit and
+  the tag. P1 enters Phase 3 even with the WIP limit reached. Reorders are logged; crossing a class needs the
+  sponsor (not the requester); a floor case cannot go below a non-floor case. The rule orders sized records and
+  never changes a band; it is not part of the canonical rule set.
+- Figure `portfolio` (document Figure 18): the running case at stage 6 in recommended order (C, B, A, D), with
+  the class rule and the order of keys printed on the sheet. Only C's actual tier comes from the text; the other
+  tiers and review times are labelled illustrative.
+- `seamwise.access` (Section 11.6), a reference model, not a deployed platform: privileges derived from the RACI
+  of each SOP (R edit, A sign, C comment, I summary); platform roles (administrator without case access,
+  external auditor read-only, researcher de-identified only, tenant sponsor); tenant separation; segregation of
+  duties; signature policy for cross-tenant hybrids (joint or designated, fixed before the case opens, each
+  signature re-authenticated); de-identified aggregated export with a minimum group size.
+- Tests for both modules and the figure.
+
+### Added (after the review)
+- Figure `light_ui` (document Figure 13, Section 7): the Light Mode front end at each of the eight stages of
+  the running case; lights printed with label and band, values from the running-case states.
+- `seamwise.reference`: agreed reference lines (Section 2.4, optional; SOP-01 step 3). Two levels (raw indicator, band) and four
+  kinds (statistical, target, tolerance, contractual); band level accepts only whole-band tolerances; the mean
+  only for indicators declared symmetric; control limits robust (median and MAD on the log scale). Each line
+  needs an agreement, roles to notify and an action; versions with effective dates, so history draws the line
+  in force on each date; at most three lines per chart. `crossings()` returns notices, never verdicts.
+- `schemas/reference-line.v0.schema.json`.
+- Tests: in the running case, a 24 h tolerance on the catalyst notifies one week before trigger rule (b).
+- SOP pack 1.5 (digest `094bf158…`): SOP-01 registers reference lines (new step 3, sponsor sign-off), notifies
+  the roles of a crossed line and reviews the lines quarterly; SOP-02 cites Section 2.5.
+- Figure `dimension_map` (document Figure 6, Section 3.2): Impact (depth) against Reach (breadth) on the 5 x 5
+  ordinal grid; position only, no area or bubble size; cell tone by worst-of; convergence zone for the
+  Impact–Reach pair; stage-2 ranges as dashed boxes; Reversibility, Time and Cost beside the plane.
+
+### Unchanged
+- Rule set `wpc-1.1` (same digest).
+
+## [0.5.1] — 2026-10-28 — implements framework v1.4.1
+
+### Changed
+- SOP pack 1.1.1 (digest `eed3c182…`): editorial revision of the procedure text in both languages, aligned
+  with the v1.4.1 style revision of the document (e.g. "attack first" → "address first", "playbook" → "guide",
+  "se activa la regla" → "se cumple la regla"); `standard_basis` is now bilingual. Steps, decisions, roles,
+  time limits and SOP versions are unchanged (editorial changes do not revise a procedure).
+- SOP-09 uses the glossary terms "subreacción / sobrerreacción".
+- Panel: regions carry square badges R1–R7 so they are not confused with the circled stages 1–8; pending
+  regions say what they hold and when ("filled at stage 4 · Map waves"); the hybrid slot in R2 says it is
+  used only if a collision is confirmed (stage 6); ES trigger label "se cumple la regla"; gauge step notes
+  fit their frame.
+
+### Added
+- `render_focus` and `seamwise panel render --view focus`: a second view of the same snapshot for figures in
+  running text — the region worked at the current stage enlarged, completed and upcoming regions summarized
+  in one line each; same data, same digest. The fixed-region sheet remains the archive and print format.
+
+### Unchanged
+- Rule set `wpc-1.1` (same digest).
+
+## [0.5.0] — 2026-10-27 — implements framework v1.4
+
+### Added
+- `seamwise.panel`: the **Epicenter Panel**, a printable SVG instrument with fixed regions filled stage by stage
+  (stage track, catalyst, sizing gauges, wave map, collision gate, mode and response, projection, extensions),
+  bilingual, letter/A4, monochrome mode; data copied only from rule-set results.
+- Visual history: `seamwise panel archive|verify` — snapshots chained by digest, drawings hashed.
+- Read-only extension slot with SVG allow-list sanitizer; entry-point group `seamwise.panel_extensions`.
+- `seamwise figures`: every figure of the document v1.4 generated in the same visual language.
+- `tests/test_panel.py`; `docs/PANEL.md`; ADR 0004.
+
+### Changed
+- SOP pack 1.1 (digest `6f343a0f…`): SOP-04 step 4 applies the Primary Convergence Modifier as one more
+  category, not a sum (audit F29); Spanish label "Caso guía".
+
+### Unchanged
+- Rule set `wpc-1.1` (same digest).
+
+## [0.4.0] — 2026-10-27 — implements framework v1.3
+
+### Added
+- Counterexamples from Section 13 (Table 13.1) in `running_case`: **D** (shares the planning office with
+  A but no dependency → co-occurrence, no hybrid) and **E** (contract-labor pool omitted from B's wave
+  map → the gate misses a real hybrid; once recorded, it flags the collision).
+- `tests/test_counterexamples.py`: the suite now proves that the gate discriminates and that its recall
+  depends on the completeness of the wave map, not only that it reproduces the author's positive case.
+
+### Unchanged
+- Rule set `wpc-1.1` (same digest) and SOP pack `seamwise-sop-1.2` (same digest): v1.3 changes wording,
+  disclosures and evidence, not rules.
+
+## [0.3.0] — 2026-10-26 — Seamwise; implements framework v1.2
+
+### Changed
+- Product name **Seamwise™** (package, CLI and API: `seamwise`); the framework keeps its academic title
+  *When Problems Collide*. The rule set is unchanged (`wpc-1.1`, same digest): v1.2 adds procedures, not rules.
+- `WpcError` renamed `SeamwiseError`.
+
+### Added
+- Bilingual SOP pack (`sops/sop-pack-1.2.json`, 12 SOPs, 72 steps) pinned by SHA-256, generated from
+  `tools/build_sop_pack.py`; it is the single source of Annex A of the document.
+- `seamwise sop list|show|export|run|verify`: guided runs on the fictional *Harbor Point Rail Depot*
+  scenario with narration, sign-off checkpoints, time limits, pause/resume and a hash-chained audit log.
+- Pilot metrics: weighted kappa, within-one-band share, collision precision and recall.
+
+## [0.2.0] — 2026-10-23 — implements framework v1.1
+
+### Changed
+- One lower-inclusive band convention everywhere; calibrated bands follow it (framework v1.1, A1–A2).
+- Calibration excludes Band 4+ on the archetype table and excludes zero values (A3–A4); drift guard
+  compares the lower boundary of Band 3 (A5).
+- Collision criterion 1 requires the two waves to overlap each other inside the window (A7);
+  criterion 3 uses base bands (A8). Reach Band 5 = two or more external parties (A6).
+- Trigger run rule: a value equal to the median breaks the run (A9); rhythm needs six occurrences (A10).
+- Rule violations raise `RuleViolation`; invalid data raises `ValidationError` (both subclass `WpcError`).
+
+### Added
+- Versioned rule set (`rulesets/wpc-ruleset-1.1.json`) pinned by SHA-256; provenance in every result.
+- JSON interchange with `schema_version`, JSON Schemas, CLI (`wpc size|ruleset|demo`), optional REST API.
+- Property-based tests (Hypothesis), including monotonicity of the effective band.
+- Governance: NOTICE, CLA, CONTRIBUTING, SECURITY, CODEOWNERS, CI, release with SBOM and provenance.
+
+## [0.1.0] — 2026-10-23 — implements framework v1.0
+- First reference implementation; 39 tests; running case A = 4, B = 4, C = 5.
