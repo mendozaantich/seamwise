@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Fixed
+- **Rotating the field-encryption key no longer makes earlier records unreadable.** The module states
+  that an envelope keeps its key id and still decrypts while that key is available, but
+  `EnvKeyProvider` could hold one key, so rotating left everything written before the rotation
+  permanently unreadable — a loss nobody notices until they need the data. Keys retired by earlier
+  rotations go in `SEAMWISE_FIELD_KEYS_PREVIOUS` and still decrypt what was written under them.
+- **The envelope's `alg` is checked.** It travels with the data, so it is whatever whoever holds the
+  file wrote. The code never obeyed it, which is right, but nothing verified it either — the shape
+  algorithm-confusion bugs take. It is now verified and still never obeyed.
+- **The SVG sanitizer bounds what an extension can return.** A fragment nested a thousand levels deep
+  raised `RecursionError` out of the parser, so the sanitizer crashed instead of refusing, and 20 MB
+  of elements or a 5 MB attribute value were accepted without a murmur. An extension draws into a
+  150x22 slot and its output is not trusted, whoever wrote it: size, depth, element count and
+  attribute length are now bounded, with `RecursionError` caught as a backstop.
 - **A write cut short no longer corrupts the audit chain.** `append` wrote straight onto the end of
   the file. A write interrupted by a kill or a full disk leaves it without its final newline, and the
   next entry then ran into the last one, merging two records into a single malformed line — damage

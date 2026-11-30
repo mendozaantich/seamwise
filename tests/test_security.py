@@ -209,6 +209,51 @@ def test_envelope_bound_to_record_and_field(field_key):
         fields.decrypt_value(tampered, "C", "description", field_key)
 
 
+def test_a_rotated_key_still_reads_what_it_wrote(monkeypatch):
+    """The module promises that an envelope keeps its key id and still decrypts while that key is
+    available. The provider could hold one key, so rotating left every record written before the
+    rotation permanently unreadable — a loss nobody notices until they need the data."""
+    first = fields.new_key()
+    monkeypatch.setenv(fields.KEY_ENV, first)
+    monkeypatch.setenv(fields.KEY_ID_ENV, "k1")
+    monkeypatch.delenv(fields.PREVIOUS_KEYS_ENV, raising=False)
+    old_envelope = fields.encrypt_value("Ana Pérez", "CASE-1", "reporter", fields.EnvKeyProvider())
+
+    monkeypatch.setenv(fields.KEY_ENV, fields.new_key())
+    monkeypatch.setenv(fields.KEY_ID_ENV, "k2")
+    monkeypatch.setenv(fields.PREVIOUS_KEYS_ENV, json.dumps({"k1": first}))
+    rotated = fields.EnvKeyProvider()
+
+    assert fields.decrypt_value(old_envelope, "CASE-1", "reporter", rotated) == "Ana Pérez"
+    fresh = fields.encrypt_value("Luis", "CASE-2", "owner", rotated)
+    assert fresh["kid"] == "k2"
+    assert fields.decrypt_value(fresh, "CASE-2", "owner", rotated) == "Luis"
+
+
+def test_rotation_settings_are_checked(monkeypatch):
+    monkeypatch.setenv(fields.KEY_ENV, fields.new_key())
+    monkeypatch.setenv(fields.KEY_ID_ENV, "k1")
+    monkeypatch.setenv(fields.PREVIOUS_KEYS_ENV, "not json")
+    with pytest.raises(ValidationError, match="not valid JSON"):
+        fields.EnvKeyProvider()
+    monkeypatch.setenv(fields.PREVIOUS_KEYS_ENV, json.dumps({"k1": fields.new_key()}))
+    with pytest.raises(ValidationError, match="must not contain the current key id"):
+        fields.EnvKeyProvider()
+    monkeypatch.setenv(fields.PREVIOUS_KEYS_ENV, json.dumps({"k0": base64.b64encode(b"short").decode()}))
+    with pytest.raises(ValidationError, match="32 bytes"):
+        fields.EnvKeyProvider()
+
+
+def test_the_envelope_algorithm_is_checked_and_never_obeyed(field_key):
+    """The envelope travels with the data, so `alg` is whatever whoever holds the file wrote. Obeying
+    it is how algorithm-confusion bugs start; it is verified and the code uses its own."""
+    env = fields.encrypt_value("x", "C", "description", field_key)
+    with pytest.raises(ValidationError, match="unsupported envelope algorithm"):
+        fields.decrypt_value(dict(env, alg="ROT13"), "C", "description", field_key)
+    with pytest.raises(ValidationError, match="unsupported envelope algorithm"):
+        fields.decrypt_value({k: v for k, v in env.items() if k != "alg"}, "C", "description", field_key)
+
+
 def test_field_key_validation(monkeypatch):
     monkeypatch.setenv(fields.KEY_ENV, base64.b64encode(b"short").decode())
     with pytest.raises(ValidationError):

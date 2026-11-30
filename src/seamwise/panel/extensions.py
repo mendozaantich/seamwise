@@ -29,6 +29,28 @@ ALLOWED = {"g", "rect", "circle", "line", "path", "text", "tspan", "polyline", "
 _FORBIDDEN_ATTR = re.compile(r"^(on|href$|xlink:href$|style$)", re.I)
 SVG_NS = "http://www.w3.org/2000/svg"
 
+# An extension draws into a slot of SLOT_W x SLOT_H. These bounds sit far above anything that fits
+# there and far below anything that hurts: output is not trusted, whoever wrote the extension.
+MAX_FRAGMENT = 64 * 1024  # characters in the fragment
+MAX_DEPTH = 100  # nesting; the parser recurses, and ~1000 levels exhaust the stack
+MAX_ELEMENTS = 500
+MAX_ATTR = 4096  # characters in one attribute value
+
+
+def _depth_exceeds(fragment: str, limit: int) -> bool:
+    """Nesting depth from a scan of the tags, before the parser sees it. Measuring it afterwards would
+    mean surviving the parse, and the parse is what the stack runs out on."""
+    depth = 0
+    for m in re.finditer(r"<\s*(/?)\s*([A-Za-z][\w:.-]*)([^>]*)>", fragment):
+        closing, _, rest = m.groups()
+        if closing:
+            depth -= 1
+        elif not rest.rstrip().endswith("/"):
+            depth += 1
+            if depth > limit:
+                return True
+    return False
+
 
 @runtime_checkable
 class PanelExtension(Protocol):
@@ -47,19 +69,31 @@ def _freeze(obj: Any) -> Any:
 
 
 def sanitize(fragment: str) -> str:
+    if len(fragment) > MAX_FRAGMENT:
+        raise ValidationError(f"extension output is larger than {MAX_FRAGMENT} characters")
     low = fragment.lower()
     if "<!doctype" in low or "<!entity" in low or "<script" in low or "<foreignobject" in low:
         raise ValidationError("extension output contains a forbidden construct")
+    if _depth_exceeds(fragment, MAX_DEPTH):
+        raise ValidationError(f"extension output nests deeper than {MAX_DEPTH} levels")
     try:
         root = ET.fromstring(f'<g xmlns="{SVG_NS}">{fragment}</g>')  # noqa: S314 - screened above
     except ET.ParseError as exc:
         raise ValidationError(f"extension output is not well-formed SVG: {exc}") from exc
-    for el in root.iter():
+    except RecursionError as exc:
+        # The depth scan above runs on tags; a shape it does not count the same way as the parser
+        # still must not leave the stack exhausted and the error loose.
+        raise ValidationError("extension output nests too deeply to parse") from exc
+    for n, el in enumerate(root.iter(), start=1):
+        if n > MAX_ELEMENTS:
+            raise ValidationError(f"extension output has more than {MAX_ELEMENTS} elements")
         tag = el.tag.split("}")[-1]
         if tag not in ALLOWED:
             raise ValidationError(f"extension element <{tag}> is not allowed")
         for attr in list(el.attrib):
             local = attr.split("}")[-1]
+            if len(el.attrib[attr]) > MAX_ATTR:
+                raise ValidationError(f"extension attribute {local!r} is longer than {MAX_ATTR} characters")
             if _FORBIDDEN_ATTR.match(local) or "url(" in el.attrib[attr].replace(" ", "").lower():
                 raise ValidationError(f"extension attribute {local!r} is not allowed")
     ET.register_namespace("", SVG_NS)

@@ -351,3 +351,26 @@ def test_phase_colour_propagates_to_stages_and_regions():
     # every badge R1-R7 has a border: six in phase colours (R5 split in two paths) and R7 in grey
     grey = Palette().muted
     assert svg.count(f'stroke="{grey}" stroke-width="2.2"') >= 1  # R7
+
+
+@pytest.mark.parametrize(
+    "name,fragment,expected",
+    [
+        ("nested_1k", "<g>" * 1_000 + "</g>" * 1_000, "nests deeper"),
+        ("huge_fragment", "<rect/>" * 3_000_000, "larger than"),
+        ("huge_attribute", '<rect id="' + "A" * 5_000_000 + '"/>', "larger than"),
+        ("too_many_elements", "<rect/>" * 501, "more than 500"),
+        ("long_attribute", '<rect id="' + "A" * 5_000 + '"/>', "longer than"),
+    ],
+)
+def test_the_sanitizer_bounds_what_an_extension_can_return(name, fragment, expected):
+    """An extension draws into a slot of 150x22 and its output is not trusted, whoever wrote it. Before
+    these bounds a fragment nested a thousand levels deep raised RecursionError out of the parser — the
+    sanitizer crashing instead of refusing — and 20 MB of elements was accepted without a murmur."""
+    with pytest.raises(ValidationError, match=expected):
+        sanitize(fragment)
+
+
+def test_the_sanitizer_still_accepts_an_ordinary_fragment():
+    out = sanitize('<g><rect x="1" y="2" width="10" height="5"/><text x="3" y="4">ok</text></g>')
+    assert "<rect" in out and "<text" in out and "xmlns" not in out

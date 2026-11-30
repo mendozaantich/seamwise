@@ -23,8 +23,10 @@ from typing import Any, Protocol
 from ..errors import ValidationError
 
 ENVELOPE = "seamwise-enc-1"
+ALGORITHM = "AES-256-GCM"  # the only one this envelope has ever meant; see decrypt_value
 KEY_ENV = "SEAMWISE_FIELD_KEY"  # base64 of 32 random bytes
 KEY_ID_ENV = "SEAMWISE_FIELD_KEY_ID"
+PREVIOUS_KEYS_ENV = "SEAMWISE_FIELD_KEYS_PREVIOUS"  # JSON {"<kid>": "<base64 key>"} for rotation
 
 # Fields that hold restricted data in a case record (Table 12.5: people, reporters, incident detail).
 RESTRICTED_FIELDS = ("description", "reporter", "recorder", "owner", "reviewer", "people", "notes")
@@ -35,27 +37,52 @@ class KeyProvider(Protocol):
     def get(self, key_id: str) -> bytes: ...
 
 
+def _key_from_b64(raw: str, where: str) -> bytes:
+    try:
+        key = base64.b64decode(raw, validate=True)
+    except ValueError as exc:
+        raise ValidationError(f"{where} is not valid base64") from exc
+    if len(key) != 32:
+        raise ValidationError(f"{where} must hold 32 bytes (AES-256), base64-encoded")
+    return key
+
+
 class EnvKeyProvider:
-    """One 256-bit key from the environment. For pilots; use a KMS-backed provider in production."""
+    """Keys from the environment. For pilots; use a KMS-backed provider in production.
+
+    New envelopes take the key in `SEAMWISE_FIELD_KEY` under the id in `SEAMWISE_FIELD_KEY_ID`.
+    `SEAMWISE_FIELD_KEYS_PREVIOUS` holds the keys retired by earlier rotations, as JSON mapping each
+    id to its base64 key, and those still decrypt what was written under them. Without it, rotating
+    the key would leave every record written before the rotation permanently unreadable — which is
+    not a failure anyone notices until they need the data."""
 
     def __init__(self) -> None:
-        raw = os.environ.get(KEY_ENV, "")
-        try:
-            key = base64.b64decode(raw, validate=True)
-        except ValueError as exc:
-            raise ValidationError(f"{KEY_ENV} is not valid base64") from exc
-        if len(key) != 32:
-            raise ValidationError(f"{KEY_ENV} must hold 32 bytes (AES-256), base64-encoded")
         self._kid = os.environ.get(KEY_ID_ENV, "env-1")
-        self._key = key
+        self._key = _key_from_b64(os.environ.get(KEY_ENV, ""), KEY_ENV)
+        self._previous: dict[str, bytes] = {}
+        raw_previous = os.environ.get(PREVIOUS_KEYS_ENV, "").strip()
+        if raw_previous:
+            try:
+                parsed = json.loads(raw_previous)
+            except ValueError as exc:
+                raise ValidationError(f"{PREVIOUS_KEYS_ENV} is not valid JSON") from exc
+            if not isinstance(parsed, dict):
+                raise ValidationError(f"{PREVIOUS_KEYS_ENV} maps a key id to a base64 key")
+            self._previous = {
+                str(kid): _key_from_b64(str(value), f"{PREVIOUS_KEYS_ENV}[{kid}]") for kid, value in parsed.items()
+            }
+            if self._kid in self._previous:
+                raise ValidationError(f"{PREVIOUS_KEYS_ENV} must not contain the current key id {self._kid!r}")
 
     def current(self) -> tuple[str, bytes]:
         return self._kid, self._key
 
     def get(self, key_id: str) -> bytes:
-        if key_id != self._kid:
-            raise ValidationError(f"unknown key id {key_id!r}")
-        return self._key
+        if key_id == self._kid:
+            return self._key
+        if key_id in self._previous:
+            return self._previous[key_id]
+        raise ValidationError(f"unknown key id {key_id!r}; add it to {PREVIOUS_KEYS_ENV} if it was rotated out")
 
 
 def new_key() -> str:
@@ -85,7 +112,7 @@ def encrypt_value(value: str, record_id: str, field: str, provider: KeyProvider)
     ct = _aesgcm(key).encrypt(nonce, value.encode("utf-8"), _aad(record_id, field))
     return {
         "enc": ENVELOPE,
-        "alg": "AES-256-GCM",
+        "alg": ALGORITHM,
         "kid": kid,
         "nonce": base64.b64encode(nonce).decode("ascii"),
         "ct": base64.b64encode(ct).decode("ascii"),
@@ -95,6 +122,11 @@ def encrypt_value(value: str, record_id: str, field: str, provider: KeyProvider)
 def decrypt_value(envelope: dict[str, Any], record_id: str, field: str, provider: KeyProvider) -> str:
     if not is_envelope(envelope):
         raise ValidationError("not an encrypted field")
+    alg = str(envelope.get("alg", ""))
+    if alg != ALGORITHM:
+        # The envelope travels with the data, so this field is whatever whoever holds the file wrote.
+        # Honouring it is how algorithm-confusion bugs start; it is checked and never obeyed.
+        raise ValidationError(f"unsupported envelope algorithm {alg!r}")
     try:
         key = provider.get(str(envelope["kid"]))
         nonce = base64.b64decode(envelope["nonce"], validate=True)
