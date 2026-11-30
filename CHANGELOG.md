@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Fixed
+- **A signature's tenant is now resolved against the registry instead of being taken on trust.**
+  `HybridSignOff.validate` read the tenant off the `Signature` itself, so one organization could sign
+  for another simply by claiming its name — defeating the one control the cross-tenant sign-off
+  exists to provide. Every claim is now checked against the grants on record; under the joint policy
+  the signer must be a sponsor of that tenant, as the policy already stated; and a designee's
+  delegator is verified too, or `designee_of` would have been as self-asserted as the tenant was.
+  `validate` therefore takes the registry: a breaking change to a security boundary, made on purpose.
 - **A crash between the log entry and the state file no longer replays a step.** A step is written to
   the audit log first and `state.json` second. A process that died between the two resumed with the
   step missing from `completed`, ran it again, and left the record showing it executed twice —

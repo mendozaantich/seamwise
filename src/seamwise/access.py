@@ -21,8 +21,10 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from functools import lru_cache
+from typing import Any
 
 from .errors import OverrideNotAuthorized, ValidationError
 from .sop import canonical_pack
@@ -125,15 +127,35 @@ class HybridSignOff:
     policy_version: str
     source_tenants: frozenset[str]
 
-    def validate(self, requester: str, signatures: list[Signature]) -> None:
+    def validate(self, requester: str, signatures: list[Signature], registry: Any, at: datetime | None = None) -> None:
+        """`registry` decides which tenant a signer speaks for. The tenant on a `Signature` is a claim:
+        taking it at face value would let one organization approve on behalf of another, which is the
+        whole thing this sign-off exists to prevent. Every claim is resolved against the grants on
+        record, and under the joint policy the signer has to be a sponsor of that tenant, as the policy
+        itself says. A designee's delegator is checked the same way, or `designee_of` would be as
+        self-asserted as the tenant was."""
+        # Imported here: security.governance imports this module, so a module-level import would be a cycle.
+        from .security.governance import Profile
+
         if not signatures:
             raise ValidationError("no signatures")
         for s in signatures:
             if not s.reauthenticated:
                 raise OverrideNotAuthorized(f"{s.user}: each signature needs re-authentication")
             check_segregation(requester, s.user)
-            if self.policy is SignaturePolicy.DESIGNATED and not s.designee_of.strip():
-                raise OverrideNotAuthorized(f"{s.user}: a designee must record who delegated")
+            profiles = registry.profiles_of(s.user, s.tenant, at)
+            if not profiles:
+                raise OverrideNotAuthorized(
+                    f"{s.user}: no active grant in {s.tenant}; the tenant of a signature is resolved "
+                    f"against the registry, not taken from the signature"
+                )
+            if self.policy is SignaturePolicy.JOINT and Profile.SPONSOR not in profiles:
+                raise OverrideNotAuthorized(f"{s.user}: the joint policy needs a sponsor of {s.tenant}")
+            if self.policy is SignaturePolicy.DESIGNATED:
+                if not s.designee_of.strip():
+                    raise OverrideNotAuthorized(f"{s.user}: a designee must record who delegated")
+                if Profile.SPONSOR not in registry.profiles_of(s.designee_of, s.tenant, at):
+                    raise OverrideNotAuthorized(f"{s.designee_of} cannot delegate for {s.tenant}: not a sponsor there")
         signed = {s.tenant for s in signatures}
         missing = self.source_tenants - signed
         if missing:

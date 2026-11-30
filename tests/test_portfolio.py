@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -33,6 +34,7 @@ from seamwise.portfolio import (
     reorder,
     running_case_portfolio,
 )
+from seamwise.security.governance import Grant, Profile, Registry
 
 
 def item(rec: str, band: int, tier: int, **kw: object) -> Item:
@@ -202,20 +204,68 @@ def test_segregation_of_duties() -> None:
     check_segregation("ana", "luis", intake_author="eva", reviewer="rui")
 
 
+T0 = datetime(2026, 11, 9, tzinfo=timezone.utc)
+T0_END = T0 + timedelta(days=90)
+
+
+def _grant(user: str, tenant: str, profile: Profile) -> Grant:
+    return Grant(user, tenant, profile, frozenset({"*"}), "platform", "legal-rep", T0, T0_END, True, "cert")
+
+
+def _signing_registry() -> Registry:
+    """Sponsors of their own tenant and nobody else's. `d` holds a grant in `gov` but is not a sponsor
+    there, so a joint signature from them is refused while a designated one, delegated by the sponsor
+    `director`, is accepted. Built directly rather than through `bootstrap`, whose dual-control rules
+    are not what these tests are about."""
+    return Registry(
+        grants=[
+            _grant("s1", "rail", Profile.SPONSOR),
+            _grant("s2", "maint", Profile.SPONSOR),
+            _grant("director", "gov", Profile.SPONSOR),
+            _grant("d", "gov", Profile.UNIT_OWNER),
+        ]
+    )
+
+
 def test_cross_tenant_hybrid_sign_off() -> None:
+    reg = _signing_registry()
     joint = HybridSignOff(SignaturePolicy.JOINT, "1", frozenset({"rail", "maint"}))
     ok = [Signature("s1", "rail", True), Signature("s2", "maint", True)]
-    joint.validate("ana", ok)
+    joint.validate("ana", ok, reg, T0)
     with pytest.raises(OverrideNotAuthorized):
-        joint.validate("ana", ok[:1])
+        joint.validate("ana", ok[:1], reg, T0)
     with pytest.raises(OverrideNotAuthorized):
-        joint.validate("ana", [ok[0], replace(ok[1], reauthenticated=False)])
+        joint.validate("ana", [ok[0], replace(ok[1], reauthenticated=False)], reg, T0)
     with pytest.raises(OverrideNotAuthorized):
-        joint.validate("s1", ok)
+        joint.validate("s1", ok, reg, T0)
     des = HybridSignOff(SignaturePolicy.DESIGNATED, "1", frozenset({"gov"}))
     with pytest.raises(OverrideNotAuthorized):
-        des.validate("ana", [Signature("d", "gov", True)])
-    des.validate("ana", [Signature("d", "gov", True, designee_of="director")])
+        des.validate("ana", [Signature("d", "gov", True)], reg, T0)
+    des.validate("ana", [Signature("d", "gov", True, designee_of="director")], reg, T0)
+
+
+def test_a_signature_cannot_claim_a_tenant_it_has_no_grant_in() -> None:
+    """The tenant on a signature is a claim. Taken at face value, one organization could approve on
+    behalf of another — which is the only thing this cross-tenant sign-off exists to prevent."""
+    reg = _signing_registry()
+    joint = HybridSignOff(SignaturePolicy.JOINT, "1", frozenset({"rail", "maint"}))
+
+    # s1 is a sponsor of rail and signs for maint as well: both tenants "covered", one organization
+    impostor = [Signature("s1", "rail", True), Signature("s1", "maint", True)]
+    with pytest.raises(OverrideNotAuthorized, match="no active grant in maint"):
+        joint.validate("ana", impostor, reg, T0)
+
+    # granted in the tenant, but not as a sponsor: the joint policy says one sponsor per organization
+    with pytest.raises(OverrideNotAuthorized, match="needs a sponsor"):
+        HybridSignOff(SignaturePolicy.JOINT, "1", frozenset({"gov"})).validate(
+            "ana", [Signature("d", "gov", True)], reg, T0
+        )
+
+    # a designee cannot invent their delegator either
+    with pytest.raises(OverrideNotAuthorized, match="cannot delegate"):
+        HybridSignOff(SignaturePolicy.DESIGNATED, "1", frozenset({"gov"})).validate(
+            "ana", [Signature("d", "gov", True, designee_of="nobody")], reg, T0
+        )
 
 
 def test_deidentified_export_suppresses_small_groups() -> None:
