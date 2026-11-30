@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Fixed
+- **A crash between the log entry and the state file no longer replays a step.** A step is written to
+  the audit log first and `state.json` second. A process that died between the two resumed with the
+  step missing from `completed`, ran it again, and left the record showing it executed twice —
+  possibly with a different signer, and with nothing marking either entry as the repeat. The completed
+  set is now derived from the hash-chained log as well as the state file: the log is the evidence and
+  the state file is a cache that can fall behind it, not the other way round.
 - **Every move on the autonomy ladder is now written to the hash-chained log.** Mode changes were
   recorded only in `FeedState.history`, a plain list held in memory that anything holding the object
   can rewrite, so a grant of autonomy — a governance decision carrying the sponsor's and the officer's

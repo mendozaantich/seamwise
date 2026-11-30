@@ -201,3 +201,28 @@ def test_a_session_refuses_to_resume_under_a_different_sop_pack(tmp_path):
     # the canonical pack still resumes cleanly: the refusal is about the change, not the resume
     second = run(["SOP-01", "SOP-02"], session, io=ScriptedIO())
     assert second.status == "completed"
+
+
+def test_a_crash_between_the_log_entry_and_the_state_file_does_not_replay_a_step(tmp_path):
+    """The step is written to the audit log first and state.json second. A process that dies between
+    the two used to resume with the step missing from `completed`, run it again and leave the record
+    showing it executed twice — possibly with a different signer, and with nothing marking either
+    entry as the repeat. The log is the evidence, so it is what says which steps are done."""
+    session = tmp_path / "s"
+    run(["SOP-01"], session, io=ScriptedIO(answers=["p"]))
+    state_path, log_path = session / "state.json", session / "audit.jsonl"
+
+    completed = json.loads(state_path.read_text())["completed"]
+    assert completed, "the paused session recorded at least one step"
+    # exactly the window: the log entry landed, the state file had not caught up
+    state_path.write_text(json.dumps({"completed": completed[:-1], "version": "test"}))
+
+    run(["SOP-01"], session, io=ScriptedIO())
+
+    steps = [
+        f"{e['sop']}:{e['step']}"
+        for e in (json.loads(x) for x in log_path.read_text().splitlines() if x.strip())
+        if e["event"] == "step"
+    ]
+    assert len(steps) == len(set(steps)), f"a step was recorded twice: {steps}"
+    assert verify(log_path)[0]

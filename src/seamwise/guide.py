@@ -106,28 +106,31 @@ def _load_state(path: Path) -> dict[str, Any]:
     return {"completed": [], "version": __version__}
 
 
-def _recorded_at_start(log_path: Path) -> dict[str, Any] | None:
-    """The digests the session recorded when it opened. They live in the hash-chained audit log, so
-    they are themselves tamper-evident: an edited pack cannot quietly rewrite the record of the one
-    the session actually started under."""
+def _read_log(log_path: Path) -> tuple[dict[str, Any] | None, set[str]]:
+    """One pass over the audit log: what the session recorded when it opened, and which steps it has
+    already recorded. Both come from the hash-chained log rather than from state.json, because the log
+    is the evidence and the state file is a convenience cache that can fall behind it."""
+    started: dict[str, Any] | None = None
+    steps: set[str] = set()
     if not log_path.exists():
-        return None
+        return None, steps
     with log_path.open(encoding="utf-8") as fh:
         for line in fh:
             if not line.strip():
                 continue
             entry = json.loads(line)
-            if entry.get("event") == "session_start":
-                detail: dict[str, Any] = entry.get("detail", {})
-                return detail
-    return None
+            event = entry.get("event")
+            if event == "session_start" and started is None:
+                started = entry.get("detail", {})
+            elif event == "step":
+                steps.add(f"{entry['sop']}:{entry['step']}")
+    return started, steps
 
 
-def _refuse_if_procedure_changed(log_path: Path, pack: SopPack, ruleset_sha: str) -> None:
+def _refuse_if_procedure_changed(started: dict[str, Any] | None, pack: SopPack, ruleset_sha: str) -> None:
     """A session is bound to the procedure it started under. Steps are keyed by SOP and step number,
     so resuming against a different pack would mark as done a step that is no longer the same step —
     which is exactly the silent substitution the digests exist to prevent (12.1)."""
-    started = _recorded_at_start(log_path)
     if started is None:  # no session_start on record: nothing to compare against
         return
     for label, recorded, current in (
@@ -166,7 +169,12 @@ def run(
     sdir.mkdir(parents=True, exist_ok=True)
     state_path, log = sdir / "state.json", AuditLog(sdir / "audit.jsonl")
     state = _load_state(state_path)
-    done: set[str] = set(state["completed"])
+    started_with, recorded_steps = _read_log(log.path)
+    # A step the log already carries is done, whatever state.json says. The state file is written
+    # after the log entry, so a process that dies between the two would otherwise replay the step and
+    # leave the record showing it executed twice, possibly with a different signer, and nothing
+    # marking either entry as the repeat.
+    done: set[str] = set(state["completed"]) | recorded_steps
     ctx = Context(lang=lang)
     outputs: dict[str, Any] = {}
 
@@ -188,7 +196,7 @@ def run(
         )
         io.say(DISCLAIMER[lang])
     else:
-        _refuse_if_procedure_changed(log.path, pack, canonical().sha256)
+        _refuse_if_procedure_changed(started_with, pack, canonical().sha256)
         io.say(ui["resumed"].format(n=len(done)))
 
     for sid in ids:
