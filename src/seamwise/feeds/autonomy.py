@@ -166,7 +166,7 @@ class FeedState:
                 "to": up.value,
                 "tenant": tenant,
                 "sponsor": sponsor,
-                "officer": officer,          # empty below the automatic mode, which needs no officer
+                "officer": officer,  # empty below the automatic mode, which needs no officer
                 "clean_cycles": PROMOTE_AFTER,
                 "ceiling": charter.max_feed_mode,
                 # the minutes are what ties this entry back to the signed decision
