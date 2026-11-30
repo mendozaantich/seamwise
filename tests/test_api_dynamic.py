@@ -49,6 +49,14 @@ def test_request_id_cannot_inject_headers_or_logs(rid):
     assert out == rid if rid == "abc-123" else (out != rid and len(out) == 32)
 
 
+def test_deeply_nested_json_is_rejected_not_a_server_error():
+    """How deep JSON has to be before the parser runs out of stack varies by interpreter version, so a
+    body that parses on one Python is a RecursionError on another. Either way it must not be a 500."""
+    r = CLIENT.post("/v1/size", content="[" * 20_000 + "]" * 20_000)
+    assert r.status_code in (400, 413, 422), r.status_code
+    assert "Traceback" not in r.text
+
+
 def test_hostile_payloads():
     for body in ('{"problem_id": "' + "A" * 2_000_000 + '"}', "[" * 5000 + "]" * 5000, '{"a":1e999}'):
         r = CLIENT.post("/v1/size", content=body)

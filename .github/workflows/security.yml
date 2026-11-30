@@ -15,7 +15,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install pip-audit && pip install -e ".[api,security]"
+      - run: pip install pip-audit && pip install ".[api,security]"
       - run: pip-audit --strict --skip-editable          # fails on any known vulnerability
   codeql:
     runs-on: ubuntu-latest

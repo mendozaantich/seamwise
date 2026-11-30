@@ -7,7 +7,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-import tomllib
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:  # pragma: no cover - 3.10
+    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "src" / "seamwise"

@@ -103,6 +103,10 @@ def create_app(validator: Any = None) -> FastAPI:
             return json.loads(raw)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise HTTPException(400, f"invalid JSON: {exc}") from exc
+        except RecursionError as exc:
+            # Deeply nested JSON exhausts the parser's stack. How deep that has to be varies by
+            # interpreter version, so a body that parses on one is a 500 on another unless caught here.
+            raise HTTPException(400, "invalid JSON: nesting too deep") from exc
 
     @app.exception_handler(ValidationError)
     async def _invalid(_: Request, exc: ValidationError) -> JSONResponse:
