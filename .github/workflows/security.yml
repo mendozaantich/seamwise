@@ -16,7 +16,10 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install pip-audit && pip install ".[api,security]"
-      - run: pip-audit --strict --skip-editable          # fails on any known vulnerability
+      # Audit the dependency set, not the project itself: seamwise is not on PyPI, so --strict
+      # (which fails on anything it cannot audit) would reject it on that ground alone.
+      - run: pip freeze --exclude-editable | grep -v '^seamwise' > /tmp/deps.txt
+      - run: pip-audit --strict -r /tmp/deps.txt         # fails on any known vulnerability
   codeql:
     runs-on: ubuntu-latest
     steps:
