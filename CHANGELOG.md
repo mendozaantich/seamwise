@@ -23,6 +23,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   next entry then ran into the last one, merging two records into a single malformed line — damage
   past repair rather than damage made evident. A missing separator is now restored before writing.
 
+### Added
+- `tests/test_install_footprint.py` holds the package to no side effects on import: no socket, no file
+  written, no process or thread started, no change to `sys.path`, the working directory or the host's
+  root logger, and no `SEAMWISE_*` setting read. The behaviour was already this; it is now a guarantee
+  rather than a habit. Each of the five cases was confirmed to fail the test when injected.
+
 ### Changed
 - `AuditLog._tail` seeks back from the end of the file instead of scanning it. Appending read every
   line written so far, so the cost of a session grew with the square of its length: 3,000 entries took

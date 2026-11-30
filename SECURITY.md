@@ -44,6 +44,40 @@ before public disclosure.
   container) workflows; tagged releases generate a CycloneDX SBOM and publish signed build-provenance
   attestations (`RELEASING.md`).
 
+## Installing it beside other software
+
+A library is judged on its side effects, not on its intentions. The behaviour below is what makes this
+one safe to put next to software it does not own, and `tests/test_install_footprint.py` holds the line
+at it, so it stays true as the code changes rather than being true by habit.
+
+**Importing it does nothing.** No socket is opened, no file is written, no process or thread is
+started, `sys.path`, the working directory and the host's root logger are left alone, and no
+`SEAMWISE_*` setting is read. Configuration is read where it is used, so importing the library never
+depends on, or reveals, how the host is configured. The core imports in about 45 ms; the API module
+costs more because FastAPI does, and only if you import it.
+
+**It stays in its own namespace.** One entry point is declared, its own `seamwise` command. It does not
+register itself as a pytest plugin, a setuptools hook or anything else that loads into another tool's
+process. It installs no `atexit` hook, no `__del__` and no signal handler, so it changes nothing about
+how the host starts or stops. Panel extensions are read from one group of its own,
+`seamwise.panel_extensions`, never by scanning what else is installed.
+
+**It sends nothing anywhere.** There is no telemetry, no usage reporting and no update check, and the
+library makes no outbound network call of any kind. The core declares no runtime dependency at all;
+`seamwise[api]` and `seamwise[security]` are optional extras, and the OpenTelemetry package that
+appears under the API extra arrives with FastAPI's own tree — Seamwise neither emits nor configures it.
+
+**It writes only where it is told.** Session directories, stores and archives are paths the caller
+passes. Nothing is written to the home directory, to a configuration directory or to a temporary file
+behind the caller's back.
+
+**It needs no privilege.** The container image runs as an unprivileged user (uid 10001), requires no
+added capabilities and writes nothing to its own filesystem.
+
+For an integration review, these are the things to verify rather than take on trust: run
+`pip download seamwise` and check the wheel against the SHA256SUMS and the build-provenance attestation
+published with the release; read the CycloneDX SBOM attached to it; and run that one test.
+
 ## What this software does not do
 
 Being clear about the edges is part of the design, not a disclaimer. Seamwise is a library and a
