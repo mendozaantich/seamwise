@@ -11,6 +11,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from seamwise.ai.oversight import GovernanceDecision
+from seamwise.audit import AuditLog, verify
 from seamwise.errors import AccessDenied, ValidationError
 from seamwise.feeds import (
     PROMOTE_AFTER,
@@ -182,9 +183,14 @@ def test_candidate_events_only_propose_and_the_sponsor_decides():
     assert trigger(CATALYST, [], CATALYST_ARCH, declared_event=declared_event(ok)).rule.startswith("d:")
 
 
-def test_autonomy_is_earned_with_clean_cycles_and_lost_at_the_first_discrepancy():
+def _feed(tmp_path, name="feeds.jsonl"):
+    """A feed that can be promoted carries a log: a move up the ladder has to leave a record."""
+    return FeedState(WORK_ORDERS.with_mode(Mode.MANUAL, Channel.LOCKER), log=AuditLog(tmp_path / name))
+
+
+def test_autonomy_is_earned_with_clean_cycles_and_lost_at_the_first_discrepancy(tmp_path):
     reg = _registry()
-    st = FeedState(WORK_ORDERS.with_mode(Mode.MANUAL, Channel.LOCKER))
+    st = _feed(tmp_path)
     d0 = date(2026, 1, 5)
     for k in range(PROMOTE_AFTER - 1):
         st.record(reconcile({d0: 1.0}, {d0: 1.0}, d0 + timedelta(weeks=k)))
@@ -203,7 +209,9 @@ def test_autonomy_is_earned_with_clean_cycles_and_lost_at_the_first_discrepancy(
     st.record(reconcile({d0: 1.0}, {d0: 1.1, d0 + timedelta(days=1): 2.0}, d0))  # mismatch and a missing date
     assert st.mode is Mode.SEMIAUTOMATIC and st.contract.channel is Channel.LOCKER and st.clean_cycles == 0
     with pytest.raises(ValidationError, match="already automatic"):
-        FeedState(auto).promote(reg, TENANT, "sponsor-1", "officer-1", at=T0, charter=CHARTER)
+        FeedState(auto, log=AuditLog(tmp_path / "b.jsonl")).promote(
+            reg, TENANT, "sponsor-1", "officer-1", at=T0, charter=CHARTER
+        )
 
 
 def test_coverage_shows_where_monitoring_is_blind():
@@ -234,12 +242,12 @@ def test_cli_feed_check(tmp_path, capsys):
     assert main(["feed", "demo"]) == 0
 
 
-def test_feed_autonomy_stops_at_the_mode_set_by_the_three_instances():
+def test_feed_autonomy_stops_at_the_mode_set_by_the_three_instances(tmp_path):
     charter = GovernanceDecision(
         {}, "Board", "CEO", "CIO", {"legal": "L", "operations": "O", "finance": "F"}, "minutes", date(2026, 3, 1),
         max_feed_mode="manual",
     )  # fmt: skip
-    st = FeedState(WORK_ORDERS.with_mode(Mode.MANUAL, Channel.LOCKER))
+    st = _feed(tmp_path)
     d0 = date(2026, 1, 5)
     for _ in range(PROMOTE_AFTER):
         st.record(reconcile({d0: 1.0}, {d0: 1.0}, d0))
@@ -247,9 +255,9 @@ def test_feed_autonomy_stops_at_the_mode_set_by_the_three_instances():
         st.promote(_registry(), TENANT, "sponsor-1", at=T0, charter=charter)
 
 
-def test_the_charter_is_required_before_any_step_up_the_ladder():
+def test_the_charter_is_required_before_any_step_up_the_ladder(tmp_path):
     """12.8 and SOP-13 step 2: the three validating instances set the ceiling before any automation."""
-    st = FeedState(WORK_ORDERS.with_mode(Mode.MANUAL, Channel.LOCKER))
+    st = _feed(tmp_path)
     d0 = date(2026, 1, 5)
     for _ in range(PROMOTE_AFTER):
         st.record(reconcile({d0: 1.0}, {d0: 1.0}, d0))
@@ -278,3 +286,44 @@ def test_an_invented_observation_breaks_the_reconciliation():
         st.record(reconcile({d0: 1.0}, {d0: 1.0}, d0))
     st.record(reconcile(invented, record, d0))
     assert st.clean_cycles == 0
+
+
+def test_every_move_on_the_ladder_leaves_a_chained_record(tmp_path):
+    """12.7 and 12.8: how much a feed is allowed to do on its own changes only on record. `history` is a
+    plain list in memory and anything holding the object can rewrite it, so the evidence is the
+    hash-chained log: a promotion carries who approved it and under whose minutes, and a step down
+    carries what failed to reconcile."""
+    path = tmp_path / "feeds.jsonl"
+    st = _feed(tmp_path)
+    d0 = date(2026, 1, 5)
+    for _ in range(PROMOTE_AFTER):
+        st.record(reconcile({d0: 1.0}, {d0: 1.0}, d0))
+    assert not path.read_text().strip(), "a reconciled cycle is not a change of mode"
+
+    st.promote(_registry(), TENANT, "sponsor-1", at=T0, charter=CHARTER)
+    st.record(reconcile({d0: 1.0}, {d0: 1.1}, d0))  # a discrepancy sends it back down
+
+    entries = [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+    assert [e["event"] for e in entries] == ["feed_promoted", "feed_demoted"]
+
+    up, down = entries
+    assert up["actor"] == "sponsor-1"
+    assert (up["detail"]["from"], up["detail"]["to"]) == ("manual", "semiautomatic")
+    assert up["detail"]["charter_minutes"] == CHARTER.minutes_ref
+    assert up["detail"]["ceiling"] == CHARTER.max_feed_mode
+    assert (down["detail"]["from"], down["detail"]["to"]) == ("semiautomatic", "manual")
+    assert down["detail"]["mismatched"] == [d0.isoformat()]
+
+    ok, n, _ = verify(path)
+    assert ok and n == 2
+
+
+def test_a_feed_without_a_log_cannot_be_promoted(tmp_path):
+    """The record is not optional for a move up: an unrecorded grant of autonomy is the defect."""
+    st = FeedState(WORK_ORDERS.with_mode(Mode.MANUAL, Channel.LOCKER))  # no log
+    d0 = date(2026, 1, 5)
+    for _ in range(PROMOTE_AFTER):
+        st.record(reconcile({d0: 1.0}, {d0: 1.0}, d0))
+    with pytest.raises(AccessDenied, match="leave a record"):
+        st.promote(_registry(), TENANT, "sponsor-1", at=T0, charter=CHARTER)
+    assert st.mode is Mode.MANUAL

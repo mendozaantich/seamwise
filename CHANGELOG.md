@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Fixed
+- **Every move on the autonomy ladder is now written to the hash-chained log.** Mode changes were
+  recorded only in `FeedState.history`, a plain list held in memory that anything holding the object
+  can rewrite, so a grant of autonomy — a governance decision carrying the sponsor's and the officer's
+  approval — left no evidence at all (12.7; 12.8). A promotion now records who approved it, the
+  ceiling and the minutes of the decision that set it; a step down records what failed to reconcile.
+  `FeedState` gains a `log`, and `promote` refuses without one: an unrecorded grant of autonomy is the
+  defect. A step down never refuses for want of a log, because it is a consequence of the data rather
+  than a decision and must not be blocked.
 - **A paused session now refuses to resume under a different procedure.** The SOP pack and rule set
   digests were recorded at `session_start` and never read back, so a session could be resumed against
   an edited pack. Steps are keyed by SOP and step number, so a completed step would have been treated

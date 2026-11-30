@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
 from ..ai.oversight import GovernanceDecision
+from ..audit import AuditLog
 from ..errors import AccessDenied, ValidationError
 from ..security.governance import Profile, Registry
 from .contract import LADDER, Channel, DataContract, Mode
@@ -64,10 +65,19 @@ class FeedState:
     contract: DataContract
     clean_cycles: int = 0
     history: list[dict[str, str]] = field(default_factory=list)
+    log: AuditLog | None = None
+    """Where mode changes are recorded. `history` is a plain list held in memory: useful to read back
+    within a run, worth nothing as evidence, because anything holding the object can rewrite it. A move
+    up or down the ladder is a change in how much the organization lets the feed do on its own, so it
+    belongs in the hash-chained log (12.7; 12.8). `promote` refuses without one."""
 
     @property
     def mode(self) -> Mode:
         return self.contract.mode
+
+    def _record_mode_change(self, event: str, actor: str, when: str, detail: dict[str, object]) -> None:
+        if self.log is not None:
+            self.log.append(event, actor=actor, sim_time=when, detail=detail)
 
     def record(self, r: Reconciliation) -> None:
         if r.clean:
@@ -80,13 +90,26 @@ class FeedState:
             down = LADDER[i - 1]
             external = self.contract.channel is Channel.EXTERNAL
             self.contract = self.contract.with_mode(down, Channel.EXTERNAL if external else Channel.LOCKER)
-        self.history.append(
-            {
-                "cycle": r.cycle_end.isoformat(),
-                "event": "discrepancy: one step down" if i > 0 else "discrepancy: stays manual",
-                "mode": self.mode.value,
-            }
-        )
+        event = "discrepancy: one step down" if i > 0 else "discrepancy: stays manual"
+        self.history.append({"cycle": r.cycle_end.isoformat(), "event": event, "mode": self.mode.value})
+        if i > 0:
+            # A step down is a consequence of the data, not a decision, so it never refuses for want of
+            # a log — but where there is one it is recorded, or the trail would show a feed in a mode
+            # nothing explains.
+            self._record_mode_change(
+                "feed_demoted",
+                actor="reconciliation",
+                when=r.cycle_end.isoformat(),
+                detail={
+                    "source": self.contract.source,
+                    "from": LADDER[i].value,
+                    "to": self.mode.value,
+                    "reason": event,
+                    "mismatched": list(r.mismatched),
+                    "missing": list(r.missing),
+                    "spurious": list(r.spurious),
+                },
+            )
 
     def promote(
         self,
@@ -102,6 +125,11 @@ class FeedState:
         """`charter` is required: no step up the ladder without the decision of the three validating
         instances. The parameter keeps its position for compatibility, but None is refused."""
         t = at or datetime.now(timezone.utc)
+        if self.log is None:
+            raise AccessDenied(
+                "a move up the ladder is a governance decision and has to leave a record: attach an "
+                "AuditLog to this feed before promoting it (12.7; 12.8)"
+            )
         if charter is None:
             raise AccessDenied(
                 "the three validating instances set the highest feed mode before any automation is enabled "
@@ -128,4 +156,24 @@ class FeedState:
         self.contract = self.contract.with_mode(up, channel, window_utc)
         self.clean_cycles = 0
         self.history.append({"cycle": t.date().isoformat(), "event": f"promoted by {sponsor}", "mode": up.value})
+        self._record_mode_change(
+            "feed_promoted",
+            actor=sponsor,
+            when=t.isoformat(),
+            detail={
+                "source": self.contract.source,
+                "from": LADDER[i].value,
+                "to": up.value,
+                "tenant": tenant,
+                "sponsor": sponsor,
+                "officer": officer,          # empty below the automatic mode, which needs no officer
+                "clean_cycles": PROMOTE_AFTER,
+                "ceiling": charter.max_feed_mode,
+                # the minutes are what ties this entry back to the signed decision
+                "charter_minutes": charter.minutes_ref,
+                "charter_decided_on": charter.decided_on.isoformat(),
+                "channel": self.contract.channel.value,
+                "window_utc": list(self.contract.window_utc) if self.contract.window_utc else None,
+            },
+        )
         return self.contract

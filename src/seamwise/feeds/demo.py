@@ -13,12 +13,14 @@ Every value, publisher item and date is synthetic."""
 
 from __future__ import annotations
 
+import json
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from ..ai.oversight import GovernanceDecision
+from ..audit import AuditLog
 from ..model import Archetype
 from ..monitoring import trigger
 from ..running_case import CATALYST
@@ -187,14 +189,22 @@ def run() -> dict[str, Any]:
         decided_on=date(2026, 1, 2),
         max_feed_mode="semiautomatic",
     )
-    state = FeedState(WORK_ORDERS.with_mode(Mode.MANUAL, Channel.LOCKER))
-    for k in range(3):
-        d0 = date(2026, 1, 5) + timedelta(weeks=k)
-        state.record(reconcile({d0: 12.0}, {d0: 12.0}, d0))
-    state.promote(reg, TENANT, "sponsor-1", at=T0, charter=charter)
-    state.record(reconcile({date(2026, 3, 30): 30.0}, {date(2026, 3, 30): 36.0}, date(2026, 3, 30)))
+    with tempfile.TemporaryDirectory() as tmp:
+        # Every move up or down the ladder is written to the hash-chained log, which is the point of
+        # the exercise: autonomy is granted on record or it is not granted.
+        state = FeedState(WORK_ORDERS.with_mode(Mode.MANUAL, Channel.LOCKER), log=AuditLog(Path(tmp) / "feeds.jsonl"))
+        for k in range(3):
+            d0 = date(2026, 1, 5) + timedelta(weeks=k)
+            state.record(reconcile({d0: 12.0}, {d0: 12.0}, d0))
+        state.promote(reg, TENANT, "sponsor-1", at=T0, charter=charter)
+        state.record(reconcile({date(2026, 3, 30): 30.0}, {date(2026, 3, 30): 36.0}, date(2026, 3, 30)))
+        recorded = [
+            {k: e[k] for k in ("seq", "event", "actor")}
+            for e in (json.loads(x) for x in (Path(tmp) / "feeds.jsonl").read_text().splitlines() if x.strip())
+        ]
     out["autonomy"] = {
         "history": state.history,
+        "audit_entries": recorded,
         "mode_now": state.mode.value,
         "ceiling": charter.max_feed_mode,
         "contract_version": state.contract.version,
