@@ -49,6 +49,40 @@ def test_request_id_cannot_inject_headers_or_logs(rid):
     assert out == rid if rid == "abc-123" else (out != rid and len(out) == 32)
 
 
+HOSTILE_BODIES = [
+    ("nested_lists", "[" * 20_000 + "]" * 20_000),
+    ("nested_objects", '{"a":' * 20_000 + "1" + "}" * 20_000),
+    # more than 4300 digits: CPython refuses the int conversion with a plain ValueError
+    ("huge_integer", '{"severity": ' + "9" * 100_000 + "}"),
+    ("infinity", '{"a":1e999}'),
+    ("negative_infinity", '{"a":-1e999}'),
+    ("nan", '{"a":NaN}'),
+    ("null_byte_key", r'{"\u0000": 1}'),
+    ("lone_surrogate", r'{"a":"\ud800"}'),
+    ("byte_order_mark", '\ufeff{"a":1}'),
+    ("duplicate_keys", '{"a":1,"a":2,"a":3}'),
+    ("bare_null", "null"),
+    ("bare_string", '"x"'),
+    ("truncated", '{"a":'),
+    ("control_characters", r'{"a":"\u0007\u001b[31m"}'),
+]
+
+
+@pytest.mark.parametrize("name,body", HOSTILE_BODIES, ids=[n for n, _ in HOSTILE_BODIES])
+def test_hostile_bodies_never_reach_a_server_error(name, body):
+    """Every one of these is a rejection, not a crash. The two that have bitten us were a deeply
+    nested body (RecursionError) and a number past CPython's integer-conversion limit (ValueError):
+    both escaped the handler and surfaced as 500 on some interpreter versions but not others."""
+    r = CLIENT.post("/v1/size", content=body)
+    assert r.status_code < 500, (name, r.status_code, r.text[:200])
+    assert "Traceback" not in r.text
+
+
+def test_invalid_utf8_is_rejected_cleanly():
+    r = CLIENT.post("/v1/size", content=b"\xff\xfe\x00{")
+    assert r.status_code == 400
+
+
 def test_deeply_nested_json_is_rejected_not_a_server_error():
     """How deep JSON has to be before the parser runs out of stack varies by interpreter version, so a
     body that parses on one Python is a RecursionError on another. Either way it must not be a 500."""

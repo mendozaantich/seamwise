@@ -101,8 +101,13 @@ def create_app(validator: Any = None) -> FastAPI:
             raise HTTPException(413, "request body larger than 1 MB")
         try:
             return json.loads(raw)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise HTTPException(400, f"invalid JSON: {exc}") from exc
+        except ValueError as exc:
+            # JSONDecodeError and UnicodeDecodeError both subclass ValueError, and so does the limit
+            # CPython puts on integer-to-string conversion (CVE-2020-10735): a number with more than
+            # 4300 digits raises a plain ValueError here, not a decode error. Every one of them means
+            # the body is malformed, so they share an answer. The message is bounded before it is
+            # echoed, so nothing the caller sent comes back at length.
+            raise HTTPException(400, f"invalid JSON: {str(exc)[:200]}") from exc
         except RecursionError as exc:
             # Deeply nested JSON exhausts the parser's stack. How deep that has to be varies by
             # interpreter version, so a body that parses on one is a 500 on another unless caught here.
