@@ -180,3 +180,24 @@ def test_cli_sop_commands(tmp_path, capsys):
     log.write_text(log.read_text().replace("Maya Torres", "M. Torres", 1))
     assert cli(["sop", "verify", session]) == 5
     assert cli(["sop", "show", "SOP-99"]) == 2
+
+
+def test_a_session_refuses_to_resume_under_a_different_sop_pack(tmp_path):
+    """A session is bound to the procedure it opened under. Steps are keyed by SOP and step number,
+    so resuming against an edited pack would mark as done a step that is no longer the same step.
+    The digests were already recorded at session_start; this is the check that reads them back."""
+    session = tmp_path / "s"
+    first = run(["SOP-01", "SOP-02"], session, io=ScriptedIO(answers=["p"]))
+    assert first.status == "paused"
+
+    edited = json.loads(json.dumps(canonical_pack().data))
+    edited["sops"][3]["steps"][0]["text"]["en"] = "Guess the band."
+    other = load_pack(edited)
+    assert other.sha256 != PACK_SHA256
+
+    with pytest.raises(RulesetIntegrityError, match="different SOP pack"):
+        run(["SOP-01", "SOP-02"], session, io=ScriptedIO(), pack=other)
+
+    # the canonical pack still resumes cleanly: the refusal is about the change, not the resume
+    second = run(["SOP-01", "SOP-02"], session, io=ScriptedIO())
+    assert second.status == "completed"

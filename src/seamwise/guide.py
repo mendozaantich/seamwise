@@ -15,7 +15,7 @@ from typing import Any, Protocol
 
 from . import __version__
 from .audit import AuditLog
-from .errors import ValidationError
+from .errors import RulesetIntegrityError, ValidationError
 from .ruleset import canonical
 from .scenario import CONDITION_LABEL, DISCLAIMER, HANDLERS, NARRATION, PEOPLE, Context, sim_time
 from .sop import LANGS, SopPack, canonical_pack, raci_text
@@ -106,6 +106,43 @@ def _load_state(path: Path) -> dict[str, Any]:
     return {"completed": [], "version": __version__}
 
 
+def _recorded_at_start(log_path: Path) -> dict[str, Any] | None:
+    """The digests the session recorded when it opened. They live in the hash-chained audit log, so
+    they are themselves tamper-evident: an edited pack cannot quietly rewrite the record of the one
+    the session actually started under."""
+    if not log_path.exists():
+        return None
+    with log_path.open(encoding="utf-8") as fh:
+        for line in fh:
+            if not line.strip():
+                continue
+            entry = json.loads(line)
+            if entry.get("event") == "session_start":
+                detail: dict[str, Any] = entry.get("detail", {})
+                return detail
+    return None
+
+
+def _refuse_if_procedure_changed(log_path: Path, pack: SopPack, ruleset_sha: str) -> None:
+    """A session is bound to the procedure it started under. Steps are keyed by SOP and step number,
+    so resuming against a different pack would mark as done a step that is no longer the same step —
+    which is exactly the silent substitution the digests exist to prevent (12.1)."""
+    started = _recorded_at_start(log_path)
+    if started is None:  # no session_start on record: nothing to compare against
+        return
+    for label, recorded, current in (
+        ("SOP pack", started.get("sop_pack_sha256"), pack.sha256),
+        ("rule set", started.get("ruleset_sha256"), ruleset_sha),
+    ):
+        if recorded and recorded != current:
+            raise RulesetIntegrityError(
+                f"this session started under a different {label}: it recorded {recorded[:16]}… and the "
+                f"one in force now is {current[:16]}…. Steps are keyed by SOP and step number, so the "
+                f"completed steps no longer refer to the same procedure. Start a new session, or restore "
+                f"the {label} the session was opened with."
+            )
+
+
 def _save_state(path: Path, state: dict[str, Any]) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(state, indent=1), encoding="utf-8")
@@ -151,6 +188,7 @@ def run(
         )
         io.say(DISCLAIMER[lang])
     else:
+        _refuse_if_procedure_changed(log.path, pack, canonical().sha256)
         io.say(ui["resumed"].format(n=len(done)))
 
     for sid in ids:

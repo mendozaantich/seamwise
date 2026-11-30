@@ -2,6 +2,27 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer 2.0.0](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **A paused session now refuses to resume under a different procedure.** The SOP pack and rule set
+  digests were recorded at `session_start` and never read back, so a session could be resumed against
+  an edited pack. Steps are keyed by SOP and step number, so a completed step would have been treated
+  as done even where it no longer referred to the same step — the silent substitution the digests
+  exist to prevent (12.1). The recorded digests live in the hash-chained audit log, so they are
+  themselves tamper-evident.
+- Two unhandled exceptions at the request-parsing boundary turned small bodies into HTTP 500:
+  deeply nested JSON (`RecursionError`) and an integer past CPython's 4300-digit conversion limit
+  (`ValueError`, the CVE-2020-10735 mitigation). Both now answer 400. A parametrized test covers
+  fourteen hostile bodies rather than the two known instances.
+- `tests/test_architecture.py` imported `tomllib` unconditionally; it is stdlib only from 3.11, while
+  `pyproject.toml` declares 3.10. Falls back to `tomli`.
+
+### Changed
+- CI: `pip-audit` audits the dependency set rather than the project itself, which is not on PyPI;
+  the DAST job no longer tries to open an issue (the scan itself passed with 122 checks, 0 findings);
+  the release job uploads to an existing release instead of failing when the tag already carries one.
+
 ## [1.5.1] — 2026-11-27 — fixes from the code audit
 
 ### Fixed
