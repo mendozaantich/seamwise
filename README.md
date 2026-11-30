@@ -154,6 +154,7 @@ seamwise portfolio --lang es       # recommended order of open records (Section 
 seamwise audit --demo              # self-audit: integrity, data quality, calibration (Section 13.5)
 seamwise feed demo                 # data feeds: contracts, locker, quarantine, allow-list, autonomy (12.7)
 seamwise figures --lang es         # the document's figures as SVG
+seamwise export --input in.json --out ./pkg   # flat CSV + JSON Lines + datapackage.json (12.6)
 ```
 
 ```python
@@ -184,6 +185,24 @@ gateway's job; see `docs/ARCHITECTURE.md`.
 Depend on the JSON contracts (`schemas/`, including the case-history record of Section 13.5), not on Python internals. Inputs and outputs are versioned
 (`schema_version`); breaking changes bump the MAJOR version (Semantic Versioning 2.0.0, `CHANGELOG.md`).
 Only names in `seamwise.__all__` are public API.
+
+**Data in.** A `DataContract` says which fields, types and provenance a feed must carry, and the locker
+is the boundary: the source system's export job deposits a CSV or JSON file, Seamwise reads only the
+locker. Whatever brings the data to that point — Power Query, SSIS, dbt, Airflow, a scheduled query —
+stays the organization's own, as does the credential it uses.
+
+**Data out.** `seamwise export` writes one row per fact, every column scalar, ISO-8601 dates, a dot for
+the decimal mark and `true`/`false` for booleans: the form Power BI, Excel, R, pandas, Tableau and a
+SQL bulk load open with no transformation in between. Each table also comes as JSON Lines, which keeps
+what the flat form leaves out, and a Frictionless `datapackage.json` types every column. Every sizing
+row carries the rule set id, its digest and the input digest, so a result stays attributable after it
+leaves; every audit row keeps `hash` and `prev`, so the chain can still be verified from the CSV.
+
+**No database driver ships here**, by design. Every organization that would run this already owns an
+ETL stack, and bundling drivers would duplicate it while costing the zero runtime dependencies and the
+small attack surface that let the package be installed without an argument (`SECURITY.md`). The
+contract is published and the schemas are in `schemas/`: an adapter to any store is a short script on
+your side, written once, in your own stack.
 
 ## License and ownership
 
