@@ -24,6 +24,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   past repair rather than damage made evident. A missing separator is now restored before writing.
 
 ### Added
+- **`seamwise export`: flat CSV and JSON Lines for other people's tools.** One row per fact, every
+  column scalar, ISO-8601 dates, a dot for the decimal mark, `true`/`false` for booleans — what Power
+  BI, Excel, R, pandas, Tableau and a SQL bulk load all open with no transformation in between. Each
+  table also comes as JSON Lines, which keeps what the flat form leaves out (the narrative `trace`, an
+  audit entry's `detail`), so choosing the readable format loses nothing. A Frictionless
+  `datapackage.json` beside them types every column. The rule set id, its digest and the input digest
+  travel on every sizing row: a row that says what the band was but not which rule set decided it is
+  not worth exporting. No database driver ships with this — the organization's own ETL brings data to
+  the contract, and this is the other half of that bargain.
 - `tests/test_install_footprint.py` holds the package to no side effects on import: no socket, no file
   written, no process or thread started, no change to `sys.path`, the working directory or the host's
   root logger, and no `SEAMWISE_*` setting read. The behaviour was already this; it is now a guarantee

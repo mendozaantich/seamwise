@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import FRAMEWORK_VERSION, __version__
+from . import FRAMEWORK_VERSION, __version__, exporting
 from .errors import RulesetIntegrityError, RuleViolation, ValidationError
 from .ruleset import Ruleset, canonical
 from .serialization import input_from_dict, result_to_dict
@@ -37,6 +37,22 @@ def _cmd_size(args: argparse.Namespace) -> int:
     items = data if isinstance(data, list) else [data]
     out = [result_to_dict(size(input_from_dict(d), ruleset=rs)) for d in items]
     print(json.dumps(out if isinstance(data, list) else out[0], indent=2, ensure_ascii=False))
+    return 0
+
+
+def _cmd_export(args: argparse.Namespace) -> int:
+    rs = Ruleset.from_file(args.ruleset) if args.ruleset else canonical()
+    tables: dict[str, list[dict[str, Any]]] = {}
+    if args.input:
+        data = _read_json(args.input)
+        items = data if isinstance(data, list) else [data]
+        tables["sizings"] = exporting.sizing_rows(size(input_from_dict(d), ruleset=rs) for d in items)
+    if args.audit:
+        tables["audit"] = exporting.audit_rows(args.audit)
+    if not tables:
+        raise ValidationError("nothing to export: pass --input, --audit, or both")
+    written = exporting.write_package(args.out, tables, bom=args.bom)
+    print(json.dumps({"out": str(args.out), "files": [p.name for p in written]}, indent=2))
     return 0
 
 
@@ -347,6 +363,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("input", help="path to JSON input, or - for stdin")
     s.add_argument("--ruleset", help="custom (calibrated) rule set JSON; results are marked non-canonical")
     s.set_defaults(func=_cmd_size)
+    e = sub.add_parser(
+        "export",
+        help="flat CSV and JSON Lines for other tools, with a Frictionless datapackage.json beside them",
+    )
+    e.add_argument("--input", help="JSON file of sizing inputs (object or array)")
+    e.add_argument("--audit", help="audit log (JSON Lines) to flatten alongside")
+    e.add_argument("--out", required=True, help="directory to write the data package into")
+    e.add_argument("--ruleset", help="rule set file (defaults to the canonical one)")
+    e.add_argument("--bom", action="store_true", help="prefix the CSV with a BOM, which Excel on Windows needs")
+    e.set_defaults(func=_cmd_export)
     r = sub.add_parser("ruleset", help="show rule set identity and digest")
     r.add_argument("file", nargs="?")
     r.add_argument("--require-canonical", action="store_true", help="exit 3 unless the rule set is canonical")
