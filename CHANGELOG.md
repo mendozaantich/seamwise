@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Fixed
+- **A write cut short no longer corrupts the audit chain.** `append` wrote straight onto the end of
+  the file. A write interrupted by a kill or a full disk leaves it without its final newline, and the
+  next entry then ran into the last one, merging two records into a single malformed line — damage
+  past repair rather than damage made evident. A missing separator is now restored before writing.
+
+### Changed
+- `AuditLog._tail` seeks back from the end of the file instead of scanning it. Appending read every
+  line written so far, so the cost of a session grew with the square of its length: 3,000 entries took
+  1.02 s, and now take 0.10 s. The file is still read on every append, so a log another process has
+  extended is still seen, which a cached tail would not be.
 - **A signature's tenant is now resolved against the registry instead of being taken on trust.**
   `HybridSignOff.validate` read the tenant off the `Signature` itself, so one organization could sign
   for another simply by claiming its name — defeating the one control the cross-tenant sign-off

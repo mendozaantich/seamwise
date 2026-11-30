@@ -34,13 +34,28 @@ class AuditLog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.touch(exist_ok=True)
 
-    def _tail(self) -> tuple[int, str]:
-        last = None
-        with self.path.open(encoding="utf-8") as fh:
-            for line in fh:
-                if line.strip():
-                    last = line
-        if last is None:
+    def _tail(self, block: int = 8192) -> tuple[int, str]:
+        """Sequence number and hash of the last entry, read by seeking back from the end of the file
+        rather than scanning it. Appending used to read every line written so far, so the cost of a
+        session grew with the square of its length. The file is still read on every append, so a log
+        another process has extended is seen, which a cached tail would not be."""
+        with self.path.open("rb") as fh:
+            fh.seek(0, 2)
+            pos = size = fh.tell()
+            if size == 0:
+                return 0, GENESIS
+            buf = b""
+            while pos > 0:
+                step = min(block, pos)
+                pos -= step
+                fh.seek(pos)
+                buf = fh.read(step) + buf
+                # A newline left inside the buffer once the trailing ones are gone means the whole of
+                # the last line is in hand; reaching the start of the file means the same.
+                if b"\n" in buf.rstrip(b"\n") or pos == 0:
+                    break
+        last = buf.strip().rsplit(b"\n", 1)[-1].strip()
+        if not last:
             return 0, GENESIS
         entry = json.loads(last)
         return int(entry["seq"]), str(entry["hash"])
@@ -68,8 +83,16 @@ class AuditLog:
             "prev": prev,
         }
         entry["hash"] = _entry_hash(entry)
-        with self.path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+        with self.path.open("a+b") as fh:
+            # A write cut short — a kill, a full disk — leaves the file without its final newline.
+            # Appending straight onto that would run the new entry into the last one and merge two
+            # records into a single malformed line, which breaks the chain beyond repair instead of
+            # merely making the damage evident.
+            if fh.tell() > 0:
+                fh.seek(-1, 2)
+                if fh.read(1) != b"\n":
+                    fh.write(b"\n")
+            fh.write(json.dumps(entry, ensure_ascii=False, sort_keys=True).encode("utf-8") + b"\n")
         return entry
 
 

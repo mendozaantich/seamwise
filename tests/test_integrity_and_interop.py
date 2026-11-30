@@ -22,6 +22,7 @@ from seamwise import (
     size,
 )
 from seamwise import running_case as rc
+from seamwise.audit import GENESIS, AuditLog, verify
 from seamwise.cli import main as cli
 from seamwise.ruleset import CANONICAL_SHA256
 
@@ -158,3 +159,39 @@ def test_api():
     assert client.post("/v1/size", json={"problem_id": "x"}).status_code == 422
     assert client.post("/v1/size", content=b"{bad").status_code == 400
     assert client.post("/v1/size", json=[input_to_dict(rc.A)] * 501).status_code == 413
+
+
+# ---- the tail of the audit log ----
+def _log_with(tmp_path, n, detail_size=0):
+    log = AuditLog(tmp_path / "a.jsonl")
+    for i in range(n):
+        log.append("step", sop="SOP-01", step=i, actor="ana", detail={"pad": "x" * detail_size})
+    return log
+
+
+@pytest.mark.parametrize("n,detail_size", [(1, 0), (5, 0), (3, 40_000), (50, 0)])
+def test_the_tail_is_read_correctly_whatever_the_shape_of_the_log(tmp_path, n, detail_size):
+    """`_tail` seeks back from the end instead of scanning the file. An entry longer than the block it
+    reads has to be walked back over in several reads, which is the case most easily got wrong."""
+    log = _log_with(tmp_path, n, detail_size)
+    seq, h = log._tail(block=256)  # a small block forces several passes
+    assert seq == n
+    last = json.loads(log.path.read_text().splitlines()[-1])
+    assert (seq, h) == (last["seq"], last["hash"])
+    assert verify(log.path)[0]
+
+
+def test_the_tail_of_an_empty_or_blank_log_is_the_genesis_hash(tmp_path):
+    empty = AuditLog(tmp_path / "empty.jsonl")
+    assert empty._tail() == (0, GENESIS)
+    blank = tmp_path / "blank.jsonl"
+    blank.write_text("\n\n   \n")
+    assert AuditLog(blank)._tail() == (0, GENESIS)
+
+
+def test_a_log_without_a_trailing_newline_still_chains(tmp_path):
+    log = _log_with(tmp_path, 2)
+    log.path.write_text(log.path.read_text().rstrip("\n"))  # no newline at the end
+    assert log._tail()[0] == 2
+    log.append("step", sop="SOP-01", step=9, actor="ana")
+    assert verify(log.path)[0]
