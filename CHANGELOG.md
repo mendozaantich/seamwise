@@ -2,6 +2,16 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer 2.0.0](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+- **The external allow-list checks the scheme before the host.** `allows_url` read the host and
+  nothing else, so `file://data.example.gov/etc/passwd` passed: the URL parses with an allowed host
+  and returns a local path, and a candidate event built from it would have carried the name of an
+  approved publisher and the contents of the machine. `ftp` and `gopher` failed the same way, and a
+  URL with no scheme was ambiguous. Only `https` is accepted now — an allow-list names which
+  publishers may be read, and only over https does the host decide what is actually read.
+
 ## [1.6.0] — 2026-12-01
 
 Nine fixes, one new command, and the five findings left open by the code audit of version 1.5.0, all

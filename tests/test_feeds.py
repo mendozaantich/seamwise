@@ -327,3 +327,31 @@ def test_a_feed_without_a_log_cannot_be_promoted(tmp_path):
     with pytest.raises(AccessDenied, match="leave a record"):
         st.promote(_registry(), TENANT, "sponsor-1", at=T0, charter=CHARTER)
     assert st.mode is Mode.MANUAL
+
+
+@pytest.mark.parametrize(
+    "url,allowed",
+    [
+        ("https://data.stats.example.gov/series.csv", True),
+        ("https://stats.example.gov/series.csv", True),
+        ("HTTPS://STATS.EXAMPLE.GOV/x", True),
+        ("https://stats.example.gov:8443/x", True),
+        ("file://stats.example.gov/etc/passwd", False),
+        ("ftp://stats.example.gov/x", False),
+        ("gopher://stats.example.gov:70/x", False),
+        ("http://stats.example.gov/x", False),
+        ("//stats.example.gov/x", False),
+        ("https://stats.example.gov.evil.net/x", False),
+        ("https://stats.example.gov@evil.net/x", False),
+    ],
+)
+def test_the_allow_list_decides_on_the_scheme_before_the_host(url, allowed):
+    """An allow-list names the publishers an installation may read, and only over https does the host
+    decide what is actually read. `file://stats.example.gov/etc/passwd` parses with an allowed host and
+    returns a local path, so a candidate built from it would carry the name of an approved publisher
+    and the contents of this machine; `ftp` and `gopher` fail the same way, and a URL with no scheme
+    is ambiguous. The host rules still hold on top: a sub-domain passes, a look-alike suffix does not,
+    and user info before the host does not move it."""
+    allow = AllowList(TENANT, _registry())
+    allow.add(ExternalSource("s", "Stats Office", "stats.example.gov", "macro", (), "sponsor-1", "officer-1"), T0)
+    assert bool(allow.allows_url(url)) is allowed

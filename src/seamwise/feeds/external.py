@@ -58,7 +58,15 @@ class AllowList:
         self.sources[s.source_id] = s
 
     def allows_url(self, url: str) -> ExternalSource | None:
-        host = (urlparse(url).hostname or "").lower()
+        """The source the URL comes from, or None. The scheme is checked first: an allow-list names the
+        publishers an installation may read, and only over https does the host decide what is read.
+        `file://data.example.gov/etc/passwd` parses with an allowed host and reads a local path, so a
+        candidate built from it would carry the name of an approved publisher and the contents of this
+        machine. `ftp` and `gopher` fail the same way; a URL with no scheme at all is ambiguous."""
+        parsed = urlparse(url)
+        if parsed.scheme.lower() != "https":
+            return None
+        host = (parsed.hostname or "").lower()
         for s in self.sources.values():
             d = s.domain.lower()
             if host == d or host.endswith("." + d):
