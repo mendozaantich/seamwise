@@ -16,6 +16,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   approved publisher and the contents of the machine. `ftp` and `gopher` failed the same way, and a
   URL with no scheme was ambiguous. Only `https` is accepted now — an allow-list names which
   publishers may be read, and only over https does the host decide what is actually read.
+- **A shared lesson that arrives malformed is refused, not stored wrong.** `lesson_from_dict` is the
+  boundary where a lesson from another organization's repository enters, and it raised whatever the
+  construction happened to raise: a bare `KeyError`, `TypeError` or `ValueError` on sixteen kinds of
+  malformed export, which a caller cannot tell apart from a bug in this code. Worse, a bare string
+  where a list belongs was accepted: `what_worked: "abc"` became `('a', 'b', 'c')`, so the lesson was
+  stored wrong and nothing was raised — silent corruption of borrowed knowledge, which is harder to
+  notice than a crash. Every malformation is now a `ValidationError` naming the field, and a string
+  is refused wherever a list of strings is expected.
 
 ## [1.6.0] — 2026-12-01
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from enum import Enum
@@ -308,27 +309,99 @@ class KnowledgeBase:
         return [lsn.to_dict() for v in self.versions.values() for lsn in v]
 
 
+def _as_int(value: Any, field: str) -> int:
+    """An exported count or band arrives as a number. A bool is not one: `int(True)` is 1, which would
+    silently turn `"version": true` into version 1."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValidationError(f"{field} is a whole number")
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise ValidationError(f"{field} is a whole number, not {value!r}") from exc
+
+
+def _as_optional_int(value: Any, field: str) -> int | None:
+    return None if value is None else _as_int(value, field)
+
+
+def _as_status(value: Any) -> Status:
+    try:
+        return Status(value)
+    except ValueError as exc:
+        raise ValidationError(f"status {value!r} is not one of {', '.join(s.value for s in Status)}") from exc
+
+
+def _as_datetime(value: Any, field: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError as exc:
+        raise ValidationError(f"{field} is an ISO-8601 timestamp, not {value!r}") from exc
+
+
+def _as_tags(value: Any) -> tuple[tuple[str, str], ...]:
+    """`to_dict` writes the tags as a list of (facet, value) pairs. Anything else -- a bare string, a
+    pair with one element -- is a malformed export, not a crash in the unpacking."""
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+        raise ValidationError("tags is a list of (facet, value) pairs")
+    pairs: list[tuple[str, str]] = []
+    for item in value:
+        if isinstance(item, (str, bytes)) or not isinstance(item, (list, tuple)) or len(item) != 2:
+            raise ValidationError(f"tags: {item!r} is not a (facet, value) pair")
+        pairs.append((str(item[0]), str(item[1])))
+    return _validate_tags({f: [v for ff, v in pairs if ff == f] for f in {ff for ff, _ in pairs}})
+
+
+def _as_sequence(value: Any, field: str) -> tuple[str, ...]:
+    """A list of strings, never a string. `tuple("abc")` is `('a', 'b', 'c')`, so a lesson arriving with
+    a bare string where a list belongs would be accepted and stored as single letters — knowledge from
+    another organization corrupted on the way in, with nothing raised to say so."""
+    if isinstance(value, (str, bytes)):
+        raise ValidationError(f"{field} is a list of strings, not a string")
+    try:
+        return tuple(str(v) for v in value)
+    except TypeError as exc:
+        raise ValidationError(f"{field} is a list of strings") from exc
+
+
 def lesson_from_dict(d: dict[str, Any]) -> Lesson:
+    """Rebuild a lesson from its exported form. The export may come from another organization's
+    repository (12.6), so anything malformed is a `ValidationError` naming the field rather than
+    whatever KeyError or TypeError the construction happened to raise: a caller has to be able to tell
+    a malformed export from a bug in this code."""
+    if not isinstance(d, Mapping):
+        raise ValidationError("a lesson is an object")
+    try:
+        return _lesson_from_dict(d)
+    except ValidationError:
+        raise
+    except (KeyError, TypeError, ValueError) as exc:
+        field = exc.args[0] if isinstance(exc, KeyError) else None
+        raise ValidationError(f"malformed lesson: missing {field!r}" if field else f"malformed lesson: {exc}") from exc
+
+
+def _lesson_from_dict(d: Mapping[str, Any]) -> Lesson:
     return Lesson(
         lesson_id=str(d["lesson_id"]),
-        version=int(d["version"]),
+        version=_as_int(d["version"], "version"),
         tenant=str(d["tenant"]),
         title=str(d["title"]),
         pattern=str(d["pattern"]),
-        what_worked=tuple(d["what_worked"]),
-        tags=_validate_tags({f: [v for ff, v in d["tags"] if ff == f] for f in {ff for ff, _ in d["tags"]}}),
-        source_records=tuple(d["source_records"]),
-        predicted_band=d.get("predicted_band"),
-        realized_band=d.get("realized_band"),
-        dependencies=tuple(d.get("dependencies", ())),
-        evidence=tuple(d.get("evidence", ())),
-        status=Status(d["status"]),
+        what_worked=_as_sequence(d["what_worked"], "what_worked"),
+        tags=_as_tags(d["tags"]),
+        source_records=_as_sequence(d["source_records"], "source_records"),
+        predicted_band=_as_optional_int(d.get("predicted_band"), "predicted_band"),
+        realized_band=_as_optional_int(d.get("realized_band"), "realized_band"),
+        dependencies=_as_sequence(d.get("dependencies", ()), "dependencies"),
+        evidence=_as_sequence(d.get("evidence", ()), "evidence"),
+        status=_as_status(d["status"]),
         proposed_by=d.get("proposed_by", ""),
         reviewed_by=d.get("reviewed_by", ""),
         approved_by=d.get("approved_by", ""),
-        approved_at=datetime.fromisoformat(d["approved_at"]) if d.get("approved_at") else None,
-        confirmations=int(d.get("confirmations", 0)),
-        contradictions=int(d.get("contradictions", 0)),
+        approved_at=_as_datetime(d.get("approved_at"), "approved_at"),
+        confirmations=_as_int(d.get("confirmations", 0), "confirmations"),
+        contradictions=_as_int(d.get("contradictions", 0), "contradictions"),
         retired_reason=d.get("retired_reason", ""),
     )
 

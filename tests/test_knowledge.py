@@ -169,6 +169,63 @@ def test_export_and_load_round_trip(kb):
         base.load(KnowledgeBase(kb.governance, "OTHER"), kb.export())
 
 
+_VALID_EXPORT = {
+    "lesson_id": "L1",
+    "version": 1,
+    "tenant": "T",
+    "title": "t",
+    "pattern": "p",
+    "what_worked": ["a"],
+    "tags": [["archetype", "startup"], ["root_cause", "human"], ["interference", "none"]],
+    "source_records": ["r1"],
+    "status": "draft",
+}
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        pytest.param({"lesson_id": None}, id="lesson_id missing"),
+        pytest.param({"tags": None}, id="tags missing"),
+        pytest.param({"version": "uno"}, id="version not a number"),
+        pytest.param({"version": None}, id="version null"),
+        pytest.param({"version": True}, id="version boolean"),
+        pytest.param({"status": "aprobadisima"}, id="status outside the enum"),
+        pytest.param({"tags": "archetype"}, id="tags a bare string"),
+        pytest.param({"tags": [["archetype"]]}, id="tags not pairs"),
+        pytest.param({"tags": [["invented", "x"]]}, id="tags off the taxonomy"),
+        pytest.param({"what_worked": "abc"}, id="what_worked a bare string"),
+        pytest.param({"source_records": 3}, id="source_records not a list"),
+        pytest.param({"dependencies": "L9"}, id="dependencies a bare string"),
+        pytest.param({"evidence": "doc"}, id="evidence a bare string"),
+        pytest.param({"approved_at": "manana"}, id="approved_at not a timestamp"),
+        pytest.param({"confirmations": "muchas"}, id="confirmations not a number"),
+        pytest.param({"predicted_band": "alto"}, id="predicted_band not a number"),
+    ],
+)
+def test_a_malformed_export_is_refused_as_a_validation_error(mutation):
+    """An export may come from another organization's repository, so `lesson_from_dict` is a boundary.
+    Two things are being pinned here. Every malformation is a ValidationError naming the field, not
+    whatever KeyError or TypeError the construction happened to raise -- a caller has to be able to
+    tell a malformed export from a bug in this code. And a bare string where a list belongs is
+    refused rather than exploded: `tuple("abc")` is `('a', 'b', 'c')`, so accepting it would store
+    another organization's lesson wrong and raise nothing, which is worse than a crash."""
+    d = {k: v for k, v in {**_VALID_EXPORT, **mutation}.items() if v is not None}
+    with pytest.raises(ValidationError):
+        base.lesson_from_dict(d)
+
+
+def test_a_lesson_that_is_not_an_object_is_refused():
+    with pytest.raises(ValidationError):
+        base.lesson_from_dict("soy una cadena")  # type: ignore[arg-type]
+
+
+def test_a_well_formed_export_still_loads():
+    lsn = base.lesson_from_dict(_VALID_EXPORT)
+    assert lsn.what_worked == ("a",) and lsn.status is Status.DRAFT
+    assert base.lesson_from_dict(lsn.to_dict()) == lsn  # the round trip stays stable
+
+
 def test_metrics(kb):
     lsn = _approved(kb)
     kb.record_use(lsn.key, "F", used=True)
