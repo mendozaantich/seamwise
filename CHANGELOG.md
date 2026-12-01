@@ -2,31 +2,26 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer 2.0.0](https://semver.org/).
 
-## [Unreleased]
+## [1.6.0] — 2026-12-01
 
-### Fixed
-- **A storage key that names a Windows device is refused.** `CON`, `NUL`, `COM1` and the rest resolve
-  to devices there whatever the extension, so `con.json` reaches the console instead of a file: the
-  write goes nowhere, the read comes back empty, and nothing explains it. Refused on every platform,
-  since a store written on Linux gets read on Windows. The reserved name is the whole segment before
-  the extension, not a prefix of it — `contract.json` is an ordinary key and stays one.
-- **Rotating the field-encryption key no longer makes earlier records unreadable.** The module states
-  that an envelope keeps its key id and still decrypts while that key is available, but
-  `EnvKeyProvider` could hold one key, so rotating left everything written before the rotation
-  permanently unreadable — a loss nobody notices until they need the data. Keys retired by earlier
-  rotations go in `SEAMWISE_FIELD_KEYS_PREVIOUS` and still decrypt what was written under them.
-- **The envelope's `alg` is checked.** It travels with the data, so it is whatever whoever holds the
-  file wrote. The code never obeyed it, which is right, but nothing verified it either — the shape
-  algorithm-confusion bugs take. It is now verified and still never obeyed.
-- **The SVG sanitizer bounds what an extension can return.** A fragment nested a thousand levels deep
-  raised `RecursionError` out of the parser, so the sanitizer crashed instead of refusing, and 20 MB
-  of elements or a 5 MB attribute value were accepted without a murmur. An extension draws into a
-  150x22 slot and its output is not trusted, whoever wrote it: size, depth, element count and
-  attribute length are now bounded, with `RecursionError` caught as a backstop.
-- **A write cut short no longer corrupts the audit chain.** `append` wrote straight onto the end of
-  the file. A write interrupted by a kill or a full disk leaves it without its final newline, and the
-  next entry then ran into the last one, merging two records into a single malformed line — damage
-  past repair rather than damage made evident. A missing separator is now restored before writing.
+Nine fixes, one new command, and the five findings left open by the code audit of version 1.5.0, all
+closed. Every one of those five had the same shape — something the framework promises recorded and
+binding was being taken on trust — and the rule that now governs them is in
+[ADR 0013](docs/adr/0013-evidence-over-assertion.md).
+
+**Four changes break callers.** Each sits on a security boundary, and each is deliberate: a boundary a
+caller can satisfy by declaring it satisfied is not a boundary. What to change:
+
+| What breaks | What to do |
+|---|---|
+| `HybridSignOff.validate(requester, signatures)` | Now takes the `Registry` as well: `validate(requester, signatures, registry, at=None)` |
+| `FeedState.promote` raises without a log | Give the feed an `AuditLog`: `FeedState(contract, log=AuditLog(path))`. A step down still needs none |
+| A paused session refuses to resume under a different SOP pack or rule set | Restore the pack the session opened under, or start a new session |
+| The SVG sanitizer refuses an oversized extension fragment | Keep a fragment under 64 KB, 100 levels deep, 500 elements and 4 KB per attribute value |
+
+One more thing to set, which does not break anything but was silently losing data before: after
+rotating `SEAMWISE_FIELD_KEY`, put the retired key in `SEAMWISE_FIELD_KEYS_PREVIOUS` or the records
+written under it stay unreadable.
 
 ### Added
 - **`seamwise export`: flat CSV and JSON Lines for other people's tools.** One row per fact, every
@@ -43,11 +38,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   root logger, and no `SEAMWISE_*` setting read. The behaviour was already this; it is now a guarantee
   rather than a habit. Each of the five cases was confirmed to fail the test when injected.
 
-### Changed
-- `AuditLog._tail` seeks back from the end of the file instead of scanning it. Appending read every
-  line written so far, so the cost of a session grew with the square of its length: 3,000 entries took
-  1.02 s, and now take 0.10 s. The file is still read on every append, so a log another process has
-  extended is still seen, which a cached tail would not be.
+### Security
+- **A storage key that names a Windows device is refused.** `CON`, `NUL`, `COM1` and the rest resolve
+  to devices there whatever the extension, so `con.json` reaches the console instead of a file: the
+  write goes nowhere, the read comes back empty, and nothing explains it. Refused on every platform,
+  since a store written on Linux gets read on Windows. The reserved name is the whole segment before
+  the extension, not a prefix of it — `contract.json` is an ordinary key and stays one.
+- **The envelope's `alg` is checked.** It travels with the data, so it is whatever whoever holds the
+  file wrote. The code never obeyed it, which is right, but nothing verified it either — the shape
+  algorithm-confusion bugs take. It is now verified and still never obeyed.
+- **The SVG sanitizer bounds what an extension can return.** A fragment nested a thousand levels deep
+  raised `RecursionError` out of the parser, so the sanitizer crashed instead of refusing, and 20 MB
+  of elements or a 5 MB attribute value were accepted without a murmur. An extension draws into a
+  150x22 slot and its output is not trusted, whoever wrote it: size, depth, element count and
+  attribute length are now bounded, with `RecursionError` caught as a backstop.
 - **A signature's tenant is now resolved against the registry instead of being taken on trust.**
   `HybridSignOff.validate` read the tenant off the `Signature` itself, so one organization could sign
   for another simply by claiming its name — defeating the one control the cross-tenant sign-off
@@ -79,10 +83,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   deeply nested JSON (`RecursionError`) and an integer past CPython's 4300-digit conversion limit
   (`ValueError`, the CVE-2020-10735 mitigation). Both now answer 400. A parametrized test covers
   fourteen hostile bodies rather than the two known instances.
+
+### Fixed
+- **Rotating the field-encryption key no longer makes earlier records unreadable.** The module states
+  that an envelope keeps its key id and still decrypts while that key is available, but
+  `EnvKeyProvider` could hold one key, so rotating left everything written before the rotation
+  permanently unreadable — a loss nobody notices until they need the data. Keys retired by earlier
+  rotations go in `SEAMWISE_FIELD_KEYS_PREVIOUS` and still decrypt what was written under them.
+- **A write cut short no longer corrupts the audit chain.** `append` wrote straight onto the end of
+  the file. A write interrupted by a kill or a full disk leaves it without its final newline, and the
+  next entry then ran into the last one, merging two records into a single malformed line — damage
+  past repair rather than damage made evident. A missing separator is now restored before writing.
 - `tests/test_architecture.py` imported `tomllib` unconditionally; it is stdlib only from 3.11, while
   `pyproject.toml` declares 3.10. Falls back to `tomli`.
 
 ### Changed
+- `AuditLog._tail` seeks back from the end of the file instead of scanning it. Appending read every
+  line written so far, so the cost of a session grew with the square of its length: 3,000 entries took
+  1.02 s, and now take 0.10 s. The file is still read on every append, so a log another process has
+  extended is still seen, which a cached tail would not be.
 - CI: `pip-audit` audits the dependency set rather than the project itself, which is not on PyPI;
   the DAST job no longer tries to open an issue (the scan itself passed with 122 checks, 0 findings);
   the release job uploads to an existing release instead of failing when the tag already carries one.

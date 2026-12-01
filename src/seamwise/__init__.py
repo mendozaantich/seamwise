@@ -40,7 +40,7 @@ from .serialization import input_from_dict, input_to_dict, result_to_dict
 from .sizing import band_from_boundaries, reach_band, size
 from .sop import SopPack, canonical_pack, export_markdown, load_pack, render_markdown
 
-__version__ = "1.5.1"
+__version__ = "1.6.0"
 FRAMEWORK_VERSION = "1.7"
 
 __all__ = [

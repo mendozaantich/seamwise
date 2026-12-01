@@ -110,7 +110,7 @@ def test_bad_json_inputs_rejected(bad):
 
 def test_public_api_is_explicit():
     assert set(seamwise.__all__) == {n for n in seamwise.__all__ if hasattr(seamwise, n)}
-    assert seamwise.__version__ == "1.5.1" and seamwise.FRAMEWORK_VERSION == "1.7"
+    assert seamwise.__version__ == "1.6.0" and seamwise.FRAMEWORK_VERSION == "1.7"
 
 
 # ---- CLI ----

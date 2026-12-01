@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "seamwise"
-version = "1.5.1"
+version = "1.6.0"
 description = "Seamwise — find the problems nobody owns. Reference implementation of the When Problems Collide framework."
 readme = "README.md"
 requires-python = ">=3.10"

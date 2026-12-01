@@ -10,9 +10,9 @@ before public disclosure.
 
 | Version | Supported |
 |---|---|
-| 1.5.x | yes |
-| 1.4.x | security fixes until 2027-05-31 |
-| < 1.4 | no (upgrade to 1.5) |
+| 1.6.x | yes |
+| 1.5.x | security fixes until 2027-05-31 |
+| < 1.5 | no (upgrade to 1.6) |
 
 ## Design measures
 

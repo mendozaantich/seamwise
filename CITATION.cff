@@ -1,13 +1,9 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite both the software and the framework document."
 title: "Seamwise: reference implementation of the When Problems Collide framework"
-version: 1.5.1
-date-released: 2026-11-28
+version: 1.6.0
+date-released: 2026-12-01
 doi: 10.5281/zenodo.24637779        # concept DOI: always resolves to the latest version
-identifiers:
-  - type: doi
-    value: 10.5281/zenodo.24637780
-    description: "Archived release v1.5.1"
 license: AGPL-3.0-or-later
 license-url: "https://www.gnu.org/licenses/agpl-3.0.html"
 repository-code: "https://github.com/mendozaantich/seamwise"
