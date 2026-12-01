@@ -68,12 +68,15 @@ of the framework document are unchanged since the deposit.
 
 ## 4. Archived publication
 
-Release v1.5.1 was published on GitHub on 28 November 2026 and archived by Zenodo, which assigns two
-digital object identifiers:
+Each release is archived by Zenodo, which assigns a digital object identifier to the version and keeps
+one for the software as a whole. v1.5.1 was published on 28 November 2026 and v1.6.0 on 1 December;
+the release carries the built wheel and sdist, a CycloneDX SBOM, their SHA-256 sums and a signed
+build-provenance attestation.
 
 | DOI | Resolves to |
 |---|---|
 | `10.5281/zenodo.24637779` | the software across all versions — **cite this one** |
+| `10.5281/zenodo.24717245` | release v1.6.0 specifically |
 | `10.5281/zenodo.24637780` | release v1.5.1 specifically |
 
 The archived record states AGPL-3.0-or-later as the licence and is indexed by OpenAIRE. Zenodo took its

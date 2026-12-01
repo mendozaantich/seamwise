@@ -4,6 +4,10 @@ title: "Seamwise: reference implementation of the When Problems Collide framewor
 version: 1.6.0
 date-released: 2026-12-01
 doi: 10.5281/zenodo.24637779        # concept DOI: always resolves to the latest version
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24717245
+    description: "Archived release v1.6.0"
 license: AGPL-3.0-or-later
 license-url: "https://www.gnu.org/licenses/agpl-3.0.html"
 repository-code: "https://github.com/mendozaantich/seamwise"
