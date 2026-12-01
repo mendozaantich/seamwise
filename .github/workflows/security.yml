@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install pip-audit && pip install ".[api,security]"
       # Audit the dependency set, not the project itself: seamwise is not on PyPI, so --strict
