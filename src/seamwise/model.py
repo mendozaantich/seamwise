@@ -91,9 +91,16 @@ def _check_number(value: object, name: str, upper: float | None = None) -> None:
         raise ValidationError(f"{name} must be <= {upper}, got {value!r}")
 
 
-def _check_count(value: object, name: str) -> None:
+def _check_count(value: object, name: str, *, optional: bool = True) -> None:
+    """A count of units or of outside parties. `optional` says whether absence is a legitimate state:
+    reach (`additional_units`) can be genuinely unknown and is reported downstream as a missing raw
+    value, while `external_parties` always has one -- it defaults to zero -- so a null there is a
+    malformed input, not a gap. Tolerated, it reached the engine's arithmetic as None and raised a
+    TypeError, which the API answers with a 500 instead of the 400 a bad field deserves."""
     if value is None:
-        return
+        if optional:
+            return
+        raise ValidationError(f"{name} must be a non-negative integer, got None")
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValidationError(f"{name} must be a non-negative integer, got {value!r}")
 
@@ -131,7 +138,7 @@ class SizingInput:
         _check_number(self.cost_pct, "cost_pct")
         _check_number(self.impact_pct, "impact_pct", upper=100)
         _check_count(self.additional_units, "additional_units")
-        _check_count(self.external_parties, "external_parties")
+        _check_count(self.external_parties, "external_parties", optional=False)
         if self.reversibility_band is not None:
             check_band(self.reversibility_band, "reversibility_band")
         for flag in ("enterprise_wide", "escalation_test_met", "authority_change_across_units"):

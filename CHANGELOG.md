@@ -24,6 +24,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   stored wrong and nothing was raised — silent corruption of borrowed knowledge, which is harder to
   notice than a crash. Every malformation is now a `ValidationError` naming the field, and a string
   is refused wherever a list of strings is expected.
+- **A null in a field with a default is a 400, not a 500.** `{"external_parties": null}` reached the
+  engine's arithmetic as None and raised a `TypeError`, which the API answers with a server error
+  instead of the validation error a bad field deserves. `.get(name, 0)` returns the default only when
+  the key is absent, never when it is present and null — and a caller that omits a field and one that
+  sends it as null look the same from the outside: a serializer that writes every key, a spreadsheet
+  with an empty cell, a BI tool exporting a blank. The count check now distinguishes a field whose
+  absence is a legitimate state (reach, which can be genuinely unknown) from one that always has a
+  value, and every field of a valid body is swept with a null in the tests.
 
 ## [1.6.0] — 2026-12-01
 

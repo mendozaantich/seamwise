@@ -78,6 +78,41 @@ def test_hostile_bodies_never_reach_a_server_error(name, body):
     assert "Traceback" not in r.text
 
 
+VALID_BODY = {
+    "problem_id": "P1",
+    "archetype": "steady_state",
+    "root_cause": "process",
+    "time_hours": 40,
+    "cost_pct": 2.0,
+    "impact_pct": 5.0,
+    "additional_units": 1,
+    "external_parties": 0,
+    "enterprise_wide": False,
+    "reversibility_band": 3,
+    "escalation_test_met": False,
+    "authority_change_across_units": False,
+    "criticality": "none",
+}
+
+
+def test_the_canonical_body_is_actually_valid():
+    """If this body ever stops sizing cleanly, the null sweep below is passing for the wrong reason."""
+    assert CLIENT.post("/v1/size", json=VALID_BODY).status_code == 200
+
+
+@pytest.mark.parametrize("field", sorted(VALID_BODY))
+def test_a_null_in_any_single_field_is_rejected_not_a_server_error(field):
+    """A caller that leaves a field out and a caller that sends it as null look the same in JSON, and
+    both happen -- a serializer that writes every key, a spreadsheet with an empty cell, a BI tool
+    exporting a blank. `external_parties: null` used to reach the engine's arithmetic as None and come
+    back a 500: `.get(name, 0)` returns the default only when the key is absent, never when it is
+    present and null. The random-body property test above cannot find this class, because it would
+    have to generate the exact valid field set and then null one member of it."""
+    r = CLIENT.post("/v1/size", json={**VALID_BODY, field: None})
+    assert r.status_code < 500, (field, r.status_code, r.text[:200])
+    assert "Traceback" not in r.text
+
+
 def test_invalid_utf8_is_rejected_cleanly():
     r = CLIENT.post("/v1/size", content=b"\xff\xfe\x00{")
     assert r.status_code == 400
