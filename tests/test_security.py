@@ -510,6 +510,24 @@ def test_history_on_own_server_and_object_store(tmp_path, field_key):
         own.put("../escape", b"x")
 
 
+@pytest.mark.parametrize("key", ["CON", "con", "con.json", "nul", "com1", "LPT9.txt", "a/con/b"])
+def test_a_key_that_names_a_windows_device_is_refused(tmp_path, key):
+    """Windows resolves these to devices whatever the extension, so `con.json` reaches the console
+    rather than a file: the write goes nowhere, the read comes back empty, and nothing explains it.
+    Refused on every platform, because a store written on Linux gets read on Windows."""
+    with pytest.raises(ValidationError, match="reserved device name"):
+        storage.DirectoryStore(tmp_path / "srv").put(key, b"x")
+
+
+@pytest.mark.parametrize("key", ["contract.json", "consola", "nullable", "a/b/c", "com10"])
+def test_a_key_that_merely_begins_like_one_is_not(tmp_path, key):
+    """The reserved name is the whole segment before the extension, not a prefix of it. Checking the
+    prefix would refuse `contract.json`, which is an entirely ordinary key here."""
+    store = storage.DirectoryStore(tmp_path / "srv")
+    store.put(key, b"x")
+    assert store.get(key) == b"x"
+
+
 # ---- read-only phone views -----------------------------------------------------------------------------------
 from seamwise import viewer  # noqa: E402
 

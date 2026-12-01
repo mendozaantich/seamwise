@@ -26,6 +26,13 @@ from . import fields
 
 KEY_PATTERN = "abcdefghijklmnopqrstuvwxyz0123456789-_./"
 
+# Windows resolves these to devices, not files, whatever the extension: `CON` and `con.json` both
+# reach the console. A key that names one would write nowhere and read back nothing, with no error to
+# explain it, so it is refused on every platform — a store written on Linux is read on Windows.
+RESERVED_NAMES = frozenset(
+    {"con", "prn", "aux", "nul"} | {f"com{i}" for i in range(1, 10)} | {f"lpt{i}" for i in range(1, 10)}
+)
+
 
 class Store(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
@@ -35,6 +42,9 @@ class Store(Protocol):
 def _check_key(key: str) -> str:
     if not key or key.startswith("/") or ".." in key or any(c not in KEY_PATTERN for c in key.lower()):
         raise ValidationError(f"invalid storage key {key!r}")
+    for segment in key.lower().split("/"):
+        if segment.split(".")[0] in RESERVED_NAMES:
+            raise ValidationError(f"invalid storage key {key!r}: {segment!r} is a reserved device name on Windows")
     return key
 
 

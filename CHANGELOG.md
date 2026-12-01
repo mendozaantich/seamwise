@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Fixed
+- **A storage key that names a Windows device is refused.** `CON`, `NUL`, `COM1` and the rest resolve
+  to devices there whatever the extension, so `con.json` reaches the console instead of a file: the
+  write goes nowhere, the read comes back empty, and nothing explains it. Refused on every platform,
+  since a store written on Linux gets read on Windows. The reserved name is the whole segment before
+  the extension, not a prefix of it — `contract.json` is an ordinary key and stays one.
 - **Rotating the field-encryption key no longer makes earlier records unreadable.** The module states
   that an envelope keeps its key id and still decrypts while that key is available, but
   `EnvKeyProvider` could hold one key, so rotating left everything written before the rotation
