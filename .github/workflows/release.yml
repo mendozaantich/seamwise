@@ -19,7 +19,7 @@ jobs:
       - run: pip install dist/*.whl && seamwise ruleset --require-canonical
       - run: cyclonedx-py environment --output-format JSON -o dist/sbom.cdx.json
       - run: cd dist && sha256sum * > SHA256SUMS
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with: { subject-path: "dist/*" }
       # Only this version's section of the changelog. The whole file would put every release since
       # 0.1 into these notes, and Zenodo archives the description as written.
