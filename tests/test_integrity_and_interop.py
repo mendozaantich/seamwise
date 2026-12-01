@@ -3,6 +3,7 @@
 """Rule set integrity, provenance, JSON interchange, JSON Schema conformance, CLI and HTTP API."""
 
 import copy
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -25,6 +26,7 @@ from seamwise import running_case as rc
 from seamwise.audit import GENESIS, AuditLog, verify
 from seamwise.cli import main as cli
 from seamwise.ruleset import CANONICAL_SHA256
+from seamwise.viewer import verify_view
 
 ROOT = Path(__file__).resolve().parents[1]
 IN_SCHEMA = Draft202012Validator(json.loads((ROOT / "schemas/sizing-input.v1.schema.json").read_text()))
@@ -195,3 +197,44 @@ def test_a_log_without_a_trailing_newline_still_chains(tmp_path):
     assert log._tail()[0] == 2
     log.append("step", sop="SOP-01", step=9, actor="ana")
     assert verify(log.path)[0]
+
+
+# ---- the phone view, verified on a file somebody was sent ----
+def _signed_shape(content, **kw):
+    body = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    view = {
+        "content": content,
+        "content_sha256": hashlib.sha256(body).hexdigest(),
+        "valid_until": "2030-01-01T00:00:00+00:00",
+    }
+    view.update(kw)
+    return view
+
+
+MALFORMED_VIEWS = [
+    ("not_a_mapping", "a string, not a view"),
+    ("none", None),
+    ("no_content", {"content_sha256": "a" * 64, "valid_until": "2030-01-01T00:00:00+00:00"}),
+    ("unserializable_content", {"content": {"a": object()}, "content_sha256": "a" * 64}),
+    ("no_valid_until", {"content": {"x": 1}, "content_sha256": hashlib.sha256(b'{"x":1}').hexdigest()}),
+    ("date_is_not_a_date", _signed_shape({"x": 1}, valid_until="tomorrow")),
+    ("date_is_a_number", _signed_shape({"x": 1}, valid_until=12345)),
+    ("naive_timestamp", _signed_shape({"x": 1}, valid_until="2030-01-01T00:00:00")),
+    ("signature_is_a_string", _signed_shape({"x": 1}, signature="x")),
+    ("signature_has_no_keys", _signed_shape({"x": 1}, signature={})),
+    ("signature_is_not_base64", _signed_shape({"x": 1}, signature={"public_key": "!!!", "value": "!!!"})),
+]
+
+
+@pytest.mark.parametrize("name,view", MALFORMED_VIEWS, ids=[n for n, _ in MALFORMED_VIEWS])
+def test_a_malformed_view_is_answered_not_raised_on(name, view):
+    """`verify_view` runs on a file somebody was sent, so its answer for a malformed one is no. Seven of
+    these used to raise instead — a missing key, a date that is not a date, a naive timestamp compared
+    against an aware one, a signature that is not an object. A verifier that throws cannot be called on
+    the input it exists to judge, and the traceback is itself something to hand an attacker."""
+    assert verify_view(view) is False
+
+
+def test_a_well_formed_view_still_verifies():
+    assert verify_view(_signed_shape({"x": 1})) is True
+    assert verify_view(_signed_shape({"x": 1}, valid_until="2020-01-01T00:00:00+00:00")) is False, "expired"

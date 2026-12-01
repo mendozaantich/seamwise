@@ -22,6 +22,7 @@ import base64
 import hashlib
 import html
 import json
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -263,20 +264,41 @@ def sign_view(view: dict[str, Any], private_key: str) -> dict[str, Any]:
 
 def verify_view(view: dict[str, Any], trusted_public_key: str | None = None, now: datetime | None = None) -> bool:
     """True if the content hash matches, the view has not expired and, when signed, the signature is valid
-    (and made with the trusted key, if given)."""
-    body = json.dumps(view["content"], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    (and made with the trusted key, if given).
+
+    This is run on a file somebody was sent, so a malformed one is answered rather than raised on: a
+    missing key, a date that is not a date, a naive timestamp or a signature that is not an object all
+    mean the same thing here, which is that the view is not genuine. A verifier that throws is a
+    verifier that cannot be called on the input it exists to judge."""
+    if not isinstance(view, Mapping) or "content" not in view:
+        return False
+    try:
+        body = json.dumps(view["content"], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError):  # content that will not serialize cannot have produced the digest
+        return False
     if hashlib.sha256(body).hexdigest() != view.get("content_sha256"):
         return False
-    if (now or datetime.now(timezone.utc)) >= datetime.fromisoformat(view["valid_until"]):
+    try:
+        expires = datetime.fromisoformat(str(view["valid_until"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if expires.tzinfo is None:  # comparing a naive instant to an aware one raises rather than decides
+        return False
+    if (now or datetime.now(timezone.utc)) >= expires:
         return False
     sig = view.get("signature")
     if sig is None:
         return trusted_public_key is None
+    if not isinstance(sig, Mapping) or not {"public_key", "value"} <= set(sig):
+        return False
     from cryptography.hazmat.primitives.asymmetric import ed25519
 
     from .security.seal import _canon, _load_public, _public_raw
 
-    pub = base64.b64decode(sig["public_key"])
+    try:
+        pub = base64.b64decode(sig["public_key"])
+    except (TypeError, ValueError):
+        return False
     if trusted_public_key is not None and _public_raw(_load_public(trusted_public_key)) != pub:
         return False
     try:

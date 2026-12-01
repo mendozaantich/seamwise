@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Security
+- **A malformed phone view is answered, not raised on.** `verify_view` runs on a file somebody was
+  sent, and seven kinds of malformed view made it throw instead of returning False: a missing key, a
+  date that is not a date, a naive timestamp compared against an aware one, a signature that is not an
+  object, content that will not serialize. A verifier that throws cannot be called on the input it
+  exists to judge, and the traceback is itself something to hand whoever sent the file.
 - **The external allow-list checks the scheme before the host.** `allows_url` read the host and
   nothing else, so `file://data.example.gov/etc/passwd` passed: the URL parses with an allowed host
   and returns a local path, and a candidate event built from it would have carried the name of an
