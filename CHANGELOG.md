@@ -32,6 +32,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   with an empty cell, a BI tool exporting a blank. The count check now distinguishes a field whose
   absence is a legitimate state (reach, which can be genuinely unknown) from one that always has a
   value, and every field of a valid body is swept with a null in the tests.
+- **A malformed feed file is refused by name, and two silent losses are now refusals.** `load_rows`
+  is where another system's file enters. A spreadsheet saved in the machine's local encoding rather
+  than UTF-8 came back as a `UnicodeDecodeError` and broken JSON as a `JSONDecodeError` — nothing the
+  sender can act on. Worse, two malformations were silent: a header that repeated a column made the
+  reader keep only the last of them, so a declared field was filled from whichever duplicate came
+  last and a whole column disappeared unreported; and a row with more values than the header has
+  columns had its surplus bagged under the key `None`, which is the misalignment — a separator inside
+  an unquoted value, a broken export — that puts the wrong value in a declared field. That `None` also
+  reached `dropped_fields`, where sorting it beside the column names raised a `TypeError` inside
+  `report()`, two steps from the file that caused it and in the very method whose job is to say what
+  went wrong with the batch. Each is now a `ValidationError` naming the file, the column or the row,
+  and the report's ordering is total whatever a caller hands `transform`.
 
 ## [1.6.0] — 2026-12-01
 

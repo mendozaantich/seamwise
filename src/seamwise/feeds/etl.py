@@ -80,7 +80,7 @@ class Batch:
             "accepted": len(self.accepted),
             "quarantined": [{"row": q.row, "reason": q.reason} for q in self.quarantined],
             "quarantine_rate": self.quarantine_rate,
-            "dropped_fields": dict(sorted(self.dropped_fields.items())),
+            "dropped_fields": dict(sorted(self.dropped_fields.items(), key=lambda kv: str(kv[0]))),
             "batch_digest": self.digest()[:16],
         }
 
@@ -90,15 +90,54 @@ def file_digest(data: bytes) -> str:
 
 
 def load_rows(data: bytes, name: str) -> list[dict[str, Any]]:
-    """CSV (with a header) or a JSON array of objects."""
-    text = data.decode("utf-8-sig")
+    """CSV (with a header) or a JSON array of objects.
+
+    This is the boundary where another system's file enters, so every way a file can be malformed is a
+    `ValidationError` that names the file and what is wrong with it. The three that actually arrive:
+    a spreadsheet saved in the machine's local encoding rather than UTF-8, a header with the same
+    column twice, and a row with more values than the header has columns."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValidationError(
+            f"{name}: the file is not UTF-8 (byte {exc.object[exc.start]:#04x} at position {exc.start}); "
+            "save or export it as UTF-8"
+        ) from exc
     if name.lower().endswith(".json"):
-        rows = json.loads(text)
+        try:
+            rows = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValidationError(f"{name}: invalid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}") from exc
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise ValidationError(f"{name}: a JSON feed file is an array of objects")
         return rows
     if name.lower().endswith(".csv"):
-        return [dict(r) for r in csv.DictReader(io.StringIO(text))]
+        reader = csv.DictReader(io.StringIO(text))
+        try:
+            header = reader.fieldnames
+        except csv.Error as exc:
+            raise ValidationError(f"{name}: the header cannot be read: {exc}") from exc
+        if header is None:
+            return []
+        repeated = sorted({h for h in header if header.count(h) > 1})
+        if repeated:
+            # The reader keeps the last column of each name, so a repeated header discards a column and
+            # says nothing. A declared field would then be filled from whichever duplicate came last.
+            raise ValidationError(f"{name}: the header repeats the column(s) {', '.join(repr(h) for h in repeated)}")
+        out: list[dict[str, Any]] = []
+        try:
+            for i, r in enumerate(reader, start=2):  # row 1 is the header
+                if None in r:
+                    # csv puts the surplus values under the key None. A row longer than its header is a
+                    # misaligned file -- a separator inside an unquoted value, a broken export -- and the
+                    # misalignment is what would put the wrong value in a declared field.
+                    raise ValidationError(
+                        f"{name}: row {i} has more values than the header has columns ({len(header)})"
+                    )
+                out.append(dict(r))
+        except csv.Error as exc:
+            raise ValidationError(f"{name}: the file cannot be read as CSV: {exc}") from exc
+        return out
     raise ValidationError(f"{name}: feed files are .csv or .json")
 
 

@@ -355,3 +355,54 @@ def test_the_allow_list_decides_on_the_scheme_before_the_host(url, allowed):
     allow = AllowList(TENANT, _registry())
     allow.add(ExternalSource("s", "Stats Office", "stats.example.gov", "macro", (), "sponsor-1", "officer-1"), T0)
     assert bool(allow.allows_url(url)) is allowed
+
+
+MALFORMED_FILES = [
+    # (id, bytes, name) -- every one of these is a file another system actually produces
+    ("latin1_csv", "observed_on,value\n2026-03-01,medición\n".encode("latin-1"), "f.csv"),
+    ("latin1_json", '[{"observed_on":"2026-03-01","value":"medición"}]'.encode("latin-1"), "f.json"),
+    ("repeated_header", b"observed_on,value,value\n2026-03-01,12,999\n", "f.csv"),
+    ("row_longer_than_header", b"observed_on,value\n2026-03-01,12,extra\n", "f.csv"),
+    ("broken_json", b'[{"observed_on":"2026-03-01"', "f.json"),
+    ("json_not_an_array", b'{"observed_on":"2026-03-01"}', "f.json"),
+    ("json_array_of_scalars", b"[1,2,3]", "f.json"),
+    ("unsupported_extension", b"x", "f.xlsx"),
+]
+
+
+@pytest.mark.parametrize("name,data,filename", MALFORMED_FILES, ids=[i for i, _, _ in MALFORMED_FILES])
+def test_a_malformed_feed_file_is_refused_by_name(name, data, filename):
+    """`load_rows` is where another system's file enters, so a malformed one has to come back as a
+    ValidationError that says which file and what is wrong with it -- not as a UnicodeDecodeError or a
+    JSONDecodeError, which tell whoever sent the file nothing they can act on.
+
+    Two of these were silent rather than loud, which is worse. A header that repeats a column made the
+    reader keep only the last of them, so a declared field was filled from whichever duplicate came
+    last and a whole column vanished with nothing reported. A row with more values than the header has
+    columns had its surplus bagged under the key None -- and that misalignment, a separator inside an
+    unquoted value or a broken export, is exactly what puts the wrong value in a declared field."""
+    with pytest.raises(ValidationError) as exc:
+        load_rows(data, filename)
+    assert filename in str(exc.value)
+
+
+def test_a_well_formed_feed_file_still_loads():
+    assert load_rows(b"observed_on,value\n2026-03-01,12\n", "f.csv") == [{"observed_on": "2026-03-01", "value": "12"}]
+    assert load_rows("﻿observed_on,value\n2026-03-01,12\n".encode(), "f.csv")[0]["observed_on"] == "2026-03-01"
+    assert load_rows(b"observed_on,value\n", "f.csv") == []  # a header and no rows is an empty batch
+    assert load_rows(b"", "f.csv") == []
+    assert load_rows(b"observed_on,value\n2026-03-01\n", "f.csv") == [{"observed_on": "2026-03-01", "value": None}]
+    assert load_rows(b'[{"observed_on":"2026-03-01","value":12}]', "f.json")[0]["value"] == 12
+
+
+def test_the_batch_report_survives_an_undeclared_field_with_no_name():
+    """`transform` takes rows from anywhere, not only from `load_rows`: a connector hands it dicts
+    directly. One of those rows carrying a key of None put a None beside the column names in
+    `dropped_fields`, and sorting them raised a TypeError inside `report()` -- a crash two steps away
+    from the file that caused it, in the method whose job is to say what went wrong with the batch."""
+    batch = transform(
+        [{"observed_on": "2026-03-01", "value": 12, "spare": "x", None: ["surplus"]}],
+        WORK_ORDERS,
+        recorded_by="analyst",
+    )
+    assert set(batch.report()["dropped_fields"]) == {"spare", None}
