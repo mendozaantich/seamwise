@@ -4,6 +4,7 @@
 OIDC bearer tokens in the API, and pagination."""
 
 import base64
+import hashlib
 import io
 import json
 import logging
@@ -558,6 +559,85 @@ def test_deployment_and_storage_baselines():
     assert gov.deployment_gaps(gov.Deployment.SAAS, full) == []
     gaps = storage.location_gaps(storage.Location.EXTERNAL_PROVIDER, ["sha256_manifest"])
     assert "data_processing_agreement" in gaps and "client_side_field_encryption" in gaps
+
+
+def _stored(objs: dict[str, bytes], manifest: bytes | None = None, body: bytes | None = None):
+    """The two objects of a history, as a store that hands back whatever storage holds."""
+    objs["h.json"] = body if body is not None else json.dumps([{"id": "C-1"}]).encode()
+    objs["h.manifest.json"] = (
+        manifest
+        if manifest is not None
+        else json.dumps(
+            {
+                "object": "h.json",
+                "sha256": hashlib.sha256(objs["h.json"]).hexdigest(),
+                "records": 1,
+                "encrypted_fields": list(fields.RESTRICTED_FIELDS),
+                "format": storage.HISTORY_FORMAT,
+            }
+        ).encode()
+    )
+    return storage.ObjectStore(objs.__setitem__, objs.__getitem__)
+
+
+def _digested(body: bytes, **over) -> bytes:
+    m = {"object": "h.json", "sha256": hashlib.sha256(body).hexdigest(), "records": 1, "format": storage.HISTORY_FORMAT}
+    m.update(over)
+    return json.dumps(m).encode()
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        b"[]",
+        b'"a manifest"',
+        b"7",
+        b"null",
+        b"true",
+        b"{oops",
+        "ñ".encode("latin-1") + b"{}",
+        b"[" * 60000 + b"]" * 60000,
+        b'{"object": "h.json"}',
+        b'{"sha256": ["x"]}',
+        b'{"sha256": null}',
+    ],
+)
+def test_a_malformed_manifest_is_refused_by_name(manifest):
+    """The manifest comes back from storage somebody else runs. A manifest that parsed to an array, a
+    string or a number raised `AttributeError` from reading a field off it, deep nesting raised
+    `RecursionError`, and a manifest with no digest at all was reported as an altered object — which
+    sends whoever reads the message looking for tampering that did not happen."""
+    with pytest.raises(ValidationError, match=r"h\.manifest\.json"):
+        storage.load_history(_stored({}, manifest=manifest), "h")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json at all",
+        "ñ".encode("latin-1"),
+        b"[" * 60000 + b"]" * 60000,
+        b"[" + b"9" * 5000 + b"]",
+        b'{"a": 1}',
+        b'"a history"',
+        b"7",
+        b"null",
+        b"[1, 2, 3]",
+        b'["a"]',
+        b"[[]]",
+    ],
+)
+@pytest.mark.parametrize("with_key", [True, False])
+def test_a_history_object_that_is_not_records_is_refused(body, with_key, field_key):
+    """The digest says the object is the one the manifest was written for, not that it holds records —
+    and whoever holds the two files can rewrite both. Four of these bodies raised the parser's own
+    error because the body was parsed outside the guarded block, and the rest were worse: with no key
+    provider the object was returned exactly as it parsed, so a caller annotated for a list of records
+    got a dict, a string, an int or None. That is the path this function's docstring hands to auditors
+    and researchers."""
+    store = _stored({}, manifest=_digested(body), body=body)
+    with pytest.raises(ValidationError, match=r"h\.json"):
+        storage.load_history(store, "h", field_key if with_key else None)
 
 
 def test_history_on_own_server_and_object_store(tmp_path, field_key):
