@@ -640,6 +640,24 @@ def test_a_history_object_that_is_not_records_is_refused(body, with_key, field_k
         storage.load_history(store, "h", field_key if with_key else None)
 
 
+def test_the_manifest_format_and_record_count_are_read_back():
+    """Both are written by `save_history` and neither was ever read. A declaration nothing reads is
+    not a control (ADR 0013): an object written under a later format would be parsed under this one's
+    rules, which is how a field silently changes meaning between versions, and a count that disagrees
+    with the object means the two files were not written from the same data."""
+    body = json.dumps([{"id": "C-1"}, {"id": "C-2"}]).encode()
+    with pytest.raises(ValidationError, match="is not the 'seamwise-history-1'"):
+        storage.load_history(_stored({}, manifest=_digested(body, format="seamwise-history-2"), body=body), "h")
+    with pytest.raises(ValidationError, match="is not the 'seamwise-history-1'"):
+        storage.load_history(_stored({}, manifest=_digested(body, format=None), body=body), "h")
+    with pytest.raises(ValidationError, match="declares 1 records and the object holds 2"):
+        storage.load_history(_stored({}, manifest=_digested(body, records=1), body=body), "h")
+    assert storage.load_history(_stored({}, manifest=_digested(body, records=2), body=body), "h") == [
+        {"id": "C-1"},
+        {"id": "C-2"},
+    ]
+
+
 def test_history_on_own_server_and_object_store(tmp_path, field_key):
     recs = [{"id": "C", "effective_band": 5, "description": "parts release blocked"}]
     own = storage.DirectoryStore(tmp_path / "srv")

@@ -166,6 +166,12 @@ def load_history(store: Store, name: str, provider: fields.KeyProvider | None = 
     body = _read(store, body_key)
     if hashlib.sha256(body).hexdigest() != digest:
         raise ValidationError(f"{name}: stored history does not match its manifest (altered or incomplete)")
+    # The manifest declares the format the object was written in, and the declaration is worth nothing
+    # unless it is read back: an object written under a later format would otherwise be parsed under
+    # this one's rules, which is how a field silently changes meaning across versions (ADR 0013).
+    declared = manifest.get("format")
+    if declared != HISTORY_FORMAT:
+        raise ValidationError(f"{manifest_key}: history format {declared!r} is not the {HISTORY_FORMAT!r} this reads")
     records = _parse_json(body, body_key)
     # The digest says the object is the one the manifest was written for, not that it holds records.
     # Whoever holds the two files can rewrite both, and the shape is what the caller is handed: an
@@ -176,4 +182,7 @@ def load_history(store: Store, name: str, provider: fields.KeyProvider | None = 
     for i, record in enumerate(records):
         if not isinstance(record, dict):
             raise ValidationError(f"{body_key}: record {i} is not a JSON object")
+    count = manifest.get("records")
+    if count != len(records):
+        raise ValidationError(f"{body_key}: manifest declares {count!r} records and the object holds {len(records)}")
     return [fields.decrypt_record(r, provider) for r in records] if provider else records
