@@ -254,6 +254,46 @@ def test_the_envelope_algorithm_is_checked_and_never_obeyed(field_key):
         fields.decrypt_value({k: v for k, v in env.items() if k != "alg"}, "C", "description", field_key)
 
 
+def test_a_restricted_field_that_is_not_a_string_survives_the_round_trip(field_key):
+    """`people` is a list and `notes` can be an object, and the envelope carried no record of which it
+    held: the writer JSON-encoded a non-string and the reader handed back that JSON text. Nothing was
+    raised, so `record["people"][0]` returned `'['` instead of a name — the kind of corruption that is
+    worse than a crash because it survives the round trip looking plausible."""
+    rec = {
+        "id": "C-1",
+        "description": "a cracked rail",
+        "people": ["Ana", "Luis"],
+        "notes": {"shift": "night", "crew": 4},
+        "reporter": 7,
+        "reviewer": True,
+        "owner": 2.5,
+        "effective_band": 3,
+    }
+    back = fields.decrypt_record(fields.encrypt_record(rec, field_key), field_key)
+    assert back == rec
+    for name in ("people", "notes", "reporter", "reviewer", "owner"):
+        assert type(back[name]) is type(rec[name]), name
+
+
+def test_the_plaintext_kind_is_bound_to_the_ciphertext(field_key):
+    """The kind decides how the plaintext is read back, so it cannot merely travel beside it: an
+    envelope whose `pt` is flipped would otherwise have its value reinterpreted by whoever holds the
+    file — a string read as JSON, or a list handed back as text."""
+    text = fields.encrypt_value("Ana Pérez", "C-1", "description", field_key)
+    doc = fields.encrypt_value(["Ana", "Luis"], "C-1", "people", field_key)
+    assert (text["pt"], doc["pt"]) == ("text", "json")
+    with pytest.raises(ValidationError, match="altered, moved or wrong key"):
+        fields.decrypt_value(dict(text, pt="json"), "C-1", "description", field_key)
+    with pytest.raises(ValidationError, match="altered, moved or wrong key"):
+        fields.decrypt_value(dict(doc, pt="text"), "C-1", "people", field_key)
+    with pytest.raises(ValidationError, match="unsupported envelope plaintext kind"):
+        fields.decrypt_value(dict(doc, pt="pickle"), "C-1", "people", field_key)
+    # An envelope written before the kind was recorded holds text and still decrypts.
+    assert fields.decrypt_value({k: v for k, v in text.items() if k != "pt"}, "C-1", "description", field_key) == (
+        "Ana Pérez"
+    )
+
+
 def test_field_key_validation(monkeypatch):
     monkeypatch.setenv(fields.KEY_ENV, base64.b64encode(b"short").decode())
     with pytest.raises(ValidationError):

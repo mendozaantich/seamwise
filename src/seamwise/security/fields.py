@@ -4,10 +4,13 @@
 
 Restricted fields (people, reporters, incident detail; Section 12.1, data classification) are stored as
 AES-256-GCM envelopes, so a copy of the history file, a backup or an export never carries them in clear.
-Each envelope is bound to its record and field (associated data), so it cannot be moved to another
-record or field without failing to decrypt. Keys come from a `KeyProvider`: the environment for a
-pilot, the organization's key management service (KMS/HSM) in production. Rotation: new envelopes use
-the provider's current key id; older ones keep theirs and still decrypt while that key is available.
+Each envelope is bound to its record, its field and the kind of its plaintext (associated data), so it
+cannot be moved to another record or field, and its plaintext cannot be reinterpreted, without failing
+to decrypt. A restricted field is not always a string — `people` is a list, `notes` can be an object —
+so the envelope records which it was and the value comes back as what went in. Keys come from a
+`KeyProvider`: the environment for a pilot, the organization's key management service (KMS/HSM) in
+production. Rotation: new envelopes use the provider's current key id; older ones keep theirs and
+still decrypt while that key is available.
 
 Transport (TLS 1.3) and disk encryption remain the platform's job; this layer protects the data where
 those two do not: inside files, exports and backups."""
@@ -24,6 +27,12 @@ from ..errors import ValidationError
 
 ENVELOPE = "seamwise-enc-1"
 ALGORITHM = "AES-256-GCM"  # the only one this envelope has ever meant; see decrypt_value
+# How the plaintext was written before it was sealed. A restricted field is not always a string —
+# `people` is a list, `notes` can be an object — and the kind is what lets the value come back as
+# what went in rather than as its JSON text. An envelope without it was written as text.
+TEXT = "text"
+JSON_DOC = "json"
+PLAINTEXT_KINDS = (TEXT, JSON_DOC)
 KEY_ENV = "SEAMWISE_FIELD_KEY"  # base64 of 32 random bytes
 KEY_ID_ENV = "SEAMWISE_FIELD_KEY_ID"
 PREVIOUS_KEYS_ENV = "SEAMWISE_FIELD_KEYS_PREVIOUS"  # JSON {"<kid>": "<base64 key>"} for rotation
@@ -98,28 +107,42 @@ def _aesgcm(key: bytes) -> Any:
     return AESGCM(key)
 
 
-def _aad(record_id: str, field: str) -> bytes:
-    return f"seamwise|{record_id}|{field}".encode()
+def _aad(record_id: str, field: str, kind: str = TEXT) -> bytes:
+    # The kind decides how the plaintext is read back, so it is bound to the ciphertext and not merely
+    # carried beside it: changing `pt` on a stored envelope fails authentication instead of changing
+    # the value that comes out. Text keeps the original associated data byte for byte, so envelopes
+    # written before the kind was recorded still decrypt.
+    base = f"seamwise|{record_id}|{field}"
+    return base.encode() if kind == TEXT else f"{base}|{kind}".encode()
 
 
 def is_envelope(value: Any) -> bool:
     return isinstance(value, dict) and value.get("enc") == ENVELOPE
 
 
-def encrypt_value(value: str, record_id: str, field: str, provider: KeyProvider) -> dict[str, str]:
+def encrypt_value(value: Any, record_id: str, field: str, provider: KeyProvider) -> dict[str, str]:
+    """Seal `value` — a string, or anything JSON can represent — into an envelope bound to this field."""
+    if isinstance(value, str):
+        kind, text = TEXT, value
+    else:
+        kind = JSON_DOC
+        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    raw = text.encode("utf-8")
     kid, key = provider.current()
     nonce = os.urandom(12)
-    ct = _aesgcm(key).encrypt(nonce, value.encode("utf-8"), _aad(record_id, field))
+    ct = _aesgcm(key).encrypt(nonce, raw, _aad(record_id, field, kind))
     return {
         "enc": ENVELOPE,
         "alg": ALGORITHM,
+        "pt": kind,
         "kid": kid,
         "nonce": base64.b64encode(nonce).decode("ascii"),
         "ct": base64.b64encode(ct).decode("ascii"),
     }
 
 
-def decrypt_value(envelope: dict[str, Any], record_id: str, field: str, provider: KeyProvider) -> str:
+def decrypt_value(envelope: dict[str, Any], record_id: str, field: str, provider: KeyProvider) -> Any:
+    """The value that was sealed: a string, or the object a JSON-encoded plaintext stood for."""
     if not is_envelope(envelope):
         raise ValidationError("not an encrypted field")
     alg = str(envelope.get("alg", ""))
@@ -127,16 +150,25 @@ def decrypt_value(envelope: dict[str, Any], record_id: str, field: str, provider
         # The envelope travels with the data, so this field is whatever whoever holds the file wrote.
         # Honouring it is how algorithm-confusion bugs start; it is checked and never obeyed.
         raise ValidationError(f"unsupported envelope algorithm {alg!r}")
+    kind = str(envelope.get("pt", TEXT))  # absent: written before the kind was recorded
+    if kind not in PLAINTEXT_KINDS:
+        raise ValidationError(f"unsupported envelope plaintext kind {kind!r}")
     try:
         key = provider.get(str(envelope["kid"]))
         nonce = base64.b64decode(envelope["nonce"], validate=True)
         ct = base64.b64decode(envelope["ct"], validate=True)
-        plain: bytes = _aesgcm(key).decrypt(nonce, ct, _aad(record_id, field))
+        plain: bytes = _aesgcm(key).decrypt(nonce, ct, _aad(record_id, field, kind))
     except ValidationError:
         raise
     except Exception as exc:  # wrong key, altered ciphertext or moved envelope
         raise ValidationError(f"cannot decrypt {field} of {record_id}: altered, moved or wrong key") from exc
-    return plain.decode("utf-8")
+    text = plain.decode("utf-8")
+    if kind == TEXT:
+        return text
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise ValidationError(f"cannot decrypt {field} of {record_id}: plaintext is not the JSON it claims") from exc
 
 
 def encrypt_record(
@@ -150,7 +182,7 @@ def encrypt_record(
     for f in fields:
         v = out.get(f)
         if v not in (None, "") and not is_envelope(v):
-            out[f] = encrypt_value(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False), rid, f, provider)
+            out[f] = encrypt_value(v, rid, f, provider)
     return out
 
 
