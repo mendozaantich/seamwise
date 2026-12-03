@@ -126,8 +126,19 @@ def encrypt_value(value: Any, record_id: str, field: str, provider: KeyProvider)
         kind, text = TEXT, value
     else:
         kind = JSON_DOC
-        text = json.dumps(value, ensure_ascii=False, sort_keys=True)
-    raw = text.encode("utf-8")
+        try:
+            text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError(f"cannot encrypt {field} of {record_id}: value will not serialize to JSON") from exc
+    try:
+        raw = text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        # `json.loads` accepts a lone surrogate escape, so a record ingested from JSON can hold a
+        # string that cannot be encoded. Without this the encoder's error surfaces from the crypto
+        # layer naming neither the record nor the field.
+        raise ValidationError(
+            f"cannot encrypt {field} of {record_id}: text holds an unpaired surrogate and is not valid UTF-8"
+        ) from exc
     kid, key = provider.current()
     nonce = os.urandom(12)
     ct = _aesgcm(key).encrypt(nonce, raw, _aad(record_id, field, kind))
@@ -162,7 +173,10 @@ def decrypt_value(envelope: dict[str, Any], record_id: str, field: str, provider
         raise
     except Exception as exc:  # wrong key, altered ciphertext or moved envelope
         raise ValidationError(f"cannot decrypt {field} of {record_id}: altered, moved or wrong key") from exc
-    text = plain.decode("utf-8")
+    try:
+        text = plain.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValidationError(f"cannot decrypt {field} of {record_id}: plaintext is not valid UTF-8") from exc
     if kind == TEXT:
         return text
     try:

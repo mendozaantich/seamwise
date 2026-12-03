@@ -294,6 +294,33 @@ def test_the_plaintext_kind_is_bound_to_the_ciphertext(field_key):
     )
 
 
+def test_a_value_that_cannot_be_sealed_is_refused_by_name(field_key):
+    """`json.loads` accepts a lone surrogate escape, so a record ingested from another system's JSON
+    can hold a string that will not encode. Both failures used to surface as the codec's own error from
+    inside the crypto layer, naming neither the record nor the field."""
+    surrogate = json.loads('{"description": "\\ud800", "people": ["\\udc80"]}')
+    for name in ("description", "people"):
+        with pytest.raises(ValidationError, match=f"cannot encrypt {name} of C-1"):
+            fields.encrypt_record({"id": "C-1", name: surrogate[name]}, field_key)
+    with pytest.raises(ValidationError, match="will not serialize to JSON"):
+        fields.encrypt_record({"id": "C-1", "people": {1, 2}}, field_key)
+
+
+def test_a_plaintext_that_is_not_utf8_is_refused_by_name(field_key):
+    """Only the key holder can forge a ciphertext that authenticates and decodes to something that is
+    not UTF-8 — which is to say an envelope written by another tool or an earlier version. The decode
+    sat outside the guarded block, so it came back as the codec's error."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    env = fields.encrypt_value("x", "C-1", "description", field_key)
+    _, key = field_key.current()
+    nonce = base64.b64decode(env["nonce"])
+    raw = AESGCM(key).encrypt(nonce, b"\xff\xfe", b"seamwise|C-1|description")
+    forged = dict(env, ct=base64.b64encode(raw).decode())
+    with pytest.raises(ValidationError, match="plaintext is not valid UTF-8"):
+        fields.decrypt_value(forged, "C-1", "description", field_key)
+
+
 def test_field_key_validation(monkeypatch):
     monkeypatch.setenv(fields.KEY_ENV, base64.b64encode(b"short").decode())
     with pytest.raises(ValidationError):
