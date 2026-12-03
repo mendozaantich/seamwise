@@ -215,8 +215,7 @@ to obtain its source. A separate written licence is available for closed-source 
 The framework document is a separate work, licensed under CC BY-NC-ND 4.0. Cite with `CITATION.cff`.
 
 Version 1.4.0 of this software and both editions of the framework document were deposited with the
-U.S. Copyright Office on 15 November 2026, and the English edition is a preprint at
-[SSRN 7738839](https://ssrn.com/abstract=7738839). Each release is archived on Zenodo; cite the
+U.S. Copyright Office on 15 November 2026. Each release is archived on Zenodo; cite the
 software by its concept DOI [10.5281/zenodo.24637779](https://doi.org/10.5281/zenodo.24637779),
 which always resolves to the latest version. `PROVENANCE.md` carries the case numbers, the
 SHA-256 of every deposited file and the two changes that separate this release from the deposited

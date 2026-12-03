@@ -18,9 +18,10 @@ the English edition is the author's translation of it.
 
 Licence: CC BY-NC-ND 4.0. The document is a separate work from this software, which is under AGPL-3.0-or-later.
 
-The English edition is available as a preprint at <https://ssrn.com/abstract=7738839>, on the author's SSRN
-page at <https://ssrn.com/author=14049168>. The file published there is the one fingerprinted above, byte
-for byte: the same PDF was used for the preprint and for the copyright deposit, so one digest covers both.
+Neither edition is posted on a public preprint server. An English edition was submitted to SSRN and was
+not accepted for posting, so nothing was ever published there; a submission identifier is not a
+publication, and this file no longer cites one. The digests above are of the files as deposited with the
+U.S. Copyright Office (section 2), which is what makes a copy checkable wherever one turns up.
 
 ## 2. Copyright deposits
 
@@ -47,15 +48,17 @@ the licence in force on the day of the deposit.
 
 ## 3. From the registered 1.4.0 to this release
 
-This release is 1.5.1. It descends from the deposited 1.4.0 by two changes, both made by the sole copyright
-holder, and both recorded in CHANGELOG.md:
+This release is 1.6.0. It descends from the deposited 1.4.0 by three changes, all made by the sole
+copyright holder, and all recorded in CHANGELOG.md:
 
 - **1.5.0 — relicensing.** PolyForm Noncommercial 1.0.0 to AGPL-3.0-or-later. This rewrote the SPDX header
   of every source file and nothing else.
 - **1.5.1 — five fixes from a code audit.** 7 of the 69 source files changed, 67 lines in a tree of 14,590.
+- **1.6.0 — the five findings the audit left open, nine fixes and one new command.** 12 of 70 source files
+  changed, 508 lines added and 45 removed, in a tree of 15,053.
 
-So 0.5% of the source differs in substance from the version on deposit; the rest is byte-identical to it
-once the licence header is set aside. To check that claim against the deposit listing:
+Nothing was removed from the deposited version: every change tightens a check that was already there or
+adds a way to get data out. To check that claim against the deposit listing:
 
 ```sh
 # substantive differences only, licence headers excluded
@@ -63,8 +66,7 @@ diff -r <1.4.0>/src/seamwise src/seamwise \
   -I 'SPDX-License-Identifier' -I 'PolyForm' -I 'AGPL'
 ```
 
-Nothing was removed from 1.4.0: the five fixes tighten checks that were already there, and the two editions
-of the framework document are unchanged since the deposit.
+The two editions of the framework document are unchanged since the deposit.
 
 ## 4. Archived publication
 
@@ -86,6 +88,19 @@ Citing the software:
 
 > Mendoza A., J. R. (2026). *Seamwise: reference implementation of the When Problems Collide framework*
 > [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24637779
+
+The source is archived a second time, independently of Zenodo, by [Software
+Heritage](https://archive.softwareheritage.org), first visited on 3 December 2026. Its identifiers are
+computed from the content itself rather than assigned, so they are a check and not just a locator:
+recompute them from a copy of the tree and they either match or the copy is not this one.
+
+| SWHID | What it identifies |
+|---|---|
+| `swh:1:rev:6ebe32713f555607330db1b51d7d47ac29e2ca65` | the commit released as v1.6.0 |
+| `swh:1:dir:d45e337efbc0dfdb4acd73c417620fa422947c95` | the source tree of v1.6.0, without commit metadata |
+
+Both are reachable at `https://archive.softwareheritage.org/<swhid>`, and the directory identifier is the
+git tree hash of the release, so `git rev-parse v1.6.0^{tree}` in a checkout reproduces it.
 
 ## 5. Controlled data packages
 
@@ -111,6 +126,5 @@ p=canonical_pack(); print(p.sha256 == PACK_SHA256, p.canonical)"
 
 ## 6. Author
 
-Jorge R. Mendoza A. — ORCID [0009-0002-7380-9532](https://orcid.org/0009-0002-7380-9532) ·
-SSRN author page [14049168](https://ssrn.com/author=14049168).
+Jorge R. Mendoza A. — ORCID [0009-0002-7380-9532](https://orcid.org/0009-0002-7380-9532).
 Sole author and sole copyright holder of both the framework document and this software.

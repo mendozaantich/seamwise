@@ -44,6 +44,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   `report()`, two steps from the file that caused it and in the very method whose job is to say what
   went wrong with the batch. Each is now a `ValidationError` naming the file, the column or the row,
   and the report's ordering is total whatever a caller hands `transform`.
+- **`PROVENANCE.md`, `README.md` and `CITATION.cff` no longer cite a preprint that was never posted.**
+  All three pointed at an SSRN abstract id and an author page that return 404: the English edition was
+  submitted and not accepted, so a submission identifier was being cited as a publication. A dead link in
+  the one file whose purpose is that every claim in it can be checked costs more than the link was worth,
+  so the claim is gone and what remains is what verifies — the copyright deposit, the digests, and the
+  archived releases. `PROVENANCE.md` also said "this release is 1.5.1"; it now describes the descent from
+  the deposited 1.4.0 through 1.6.0, and records the Software Heritage identifiers of the release, whose
+  directory id is the git tree hash and so can be reproduced from a checkout.
 
 ## [1.6.0] — 2026-12-01
 
