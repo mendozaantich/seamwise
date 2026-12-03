@@ -44,6 +44,46 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   `report()`, two steps from the file that caused it and in the very method whose job is to say what
   went wrong with the batch. Each is now a `ValidationError` naming the file, the column or the row,
   and the report's ordering is total whatever a caller hands `transform`.
+- **A restricted field that is not a string is sealed as what it holds, not as its JSON text.** A
+  restricted field is not always a string: `people` is a list of names and `notes` can be an object.
+  `encrypt_record` quietly json-encoded a non-string before sealing it and `decrypt_value` always
+  returned the plaintext as text, so the two halves of the codec disagreed and nothing recorded that
+  they had. Every non-string restricted field came back from a storage round trip as its JSON text —
+  `'["Ana", "Luis"]'` instead of the list, `'7'` instead of `7`, `'true'` instead of `True` — with
+  nothing raised anywhere. That is silent corruption of the field the module names first, and worse
+  than a crash because it survives the round trip looking plausible: `record["people"][0]` returned
+  `'['` instead of a name. The envelope now records the kind of its plaintext, and that kind is part
+  of the associated data rather than merely carried beside it, so reinterpreting a stored value by
+  flipping `pt` fails authentication — the rule of ADR 0013 applied to a declaration that decides how
+  data is read. An envelope written before the kind was recorded holds text and still decrypts.
+- **A value that cannot be sealed, and a plaintext that is not UTF-8, are refused by name.**
+  `json.loads` accepts a lone surrogate escape, so a case record ingested from another system's JSON
+  can hold a string that will not encode: `{"description": "\ud800"}` parses, and `save_history` on it
+  died with `UnicodeEncodeError` from inside the crypto layer, naming neither the record nor the
+  field. A value that will not serialize raised `TypeError` from `json.dumps` the same way, and on the
+  way back the UTF-8 decode of the plaintext sat outside the guarded block. Each is now a
+  `ValidationError` naming the record and the field.
+- **A malformed history object is refused by name instead of crashing or being returned as-is.**
+  `load_history` reads two objects back from storage somebody else runs, so both arrive as whatever is
+  there. Of twenty-seven malformations driven through it, seventeen came back as an untyped exception
+  and seven were accepted in silence. A manifest that parsed to an array, a string, a number, null or
+  a boolean raised `AttributeError` from reading a field off it; deep nesting raised `RecursionError`,
+  which is not a `ValueError` and so escaped the guard, the same class as the `/v1/size` finding of 30
+  November in a second place; and a manifest carrying no digest at all was reported as an altered
+  object, which sends whoever reads the message looking for tampering that did not happen. The body
+  was parsed outside the guarded block, so broken JSON, a file written in the machine's local encoding
+  rather than UTF-8, and an integer literal CPython refuses to convert all surfaced as the parser's
+  own error. Worse, its shape was never checked: the digest says the object is the one the manifest
+  was written for, not that it holds records, and whoever holds the two files can rewrite both. With
+  no key provider the object was returned exactly as it parsed, so a function annotated to return a
+  list of records handed back a dict, a string, an int or None without raising — and that is the path
+  this function's docstring hands to auditors and researchers.
+- **The format and the record count the manifest declares are read back.** `save_history` writes both
+  into every manifest and `load_history` read neither. A declaration nothing reads is not a control,
+  which is the shape ADR 0013 governs: an object written under a later format was parsed under this
+  one's rules, so a field that changes meaning between formats changed it silently, and a record count
+  that disagreed with the object it describes was accepted without comment. Both are checked after the
+  digest, so integrity is settled before any declaration is interpreted.
 - **`PROVENANCE.md`, `README.md` and `CITATION.cff` no longer cite a preprint that was never posted.**
   All three pointed at an SSRN abstract id and an author page that return 404: the English edition was
   submitted and not accepted, so a submission identifier was being cited as a publication. A dead link in
@@ -52,6 +92,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   archived releases. `PROVENANCE.md` also said "this release is 1.5.1"; it now describes the descent from
   the deposited 1.4.0 through 1.6.0, and records the Software Heritage identifiers of the release, whose
   directory id is the git tree hash and so can be reproduced from a checkout.
+
+### Changed
+
+- `fields.decrypt_value` returns the value that was sealed rather than always a string, which is a
+  change for callers that annotated it. `fields.encrypt_value` accepts anything JSON can represent.
+- New envelopes carry a `pt` field naming the kind of their plaintext, and it is bound to the
+  ciphertext. An envelope without it is read as text, so envelopes written by 1.6.0 and earlier
+  still decrypt — but one of those that holds a json-encoded list still comes back as its JSON text,
+  because the information needed to read it back was never written.
+- `storage.load_history` now requires the manifest to be a JSON object declaring a `sha256` digest,
+  the `format` this build reads, and a `records` count that agrees with the object, and requires the
+  object itself to be a JSON array of objects. A store whose manifests were written by hand must
+  supply all four.
 
 ## [1.6.0] — 2026-12-01
 
