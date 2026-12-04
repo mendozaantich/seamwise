@@ -20,6 +20,7 @@ from seamwise.cli import main
 ROOT = Path(__file__).resolve().parents[1]
 GALLERY = ROOT / "docs" / "gallery"
 DOC = ROOT / "docs" / "GALLERY.md"
+SITE = ROOT / "site" / "index.html"
 
 
 def _render(out: Path) -> None:
@@ -69,3 +70,15 @@ def test_the_images_survive_a_sanitizing_renderer() -> None:
         text = svg.read_text(encoding="utf-8")
         for forbidden in ("<style", "<script", "@import", 'href="http', "<foreignObject"):
             assert forbidden not in text, f"{svg.name} contains {forbidden!r}, which a sanitizer removes"
+
+
+def test_every_image_the_public_page_offers_exists() -> None:
+    """`site/index.html` is deployed beside a copy of `docs/gallery`, and it is read by people who
+    cannot run the software: an image that 404s fails in their browser, where nobody sees it. The
+    workflow repeats this check against the artifact it is about to publish; this one fails first,
+    in CI, on the commit that broke it."""
+    import re
+
+    referenced = sorted(set(re.findall(r'src="gallery/([A-Za-z0-9_.-]+\.svg)"', SITE.read_text(encoding="utf-8"))))
+    assert referenced, "the public page references no images"
+    assert [n for n in referenced if not (GALLERY / n).exists()] == []

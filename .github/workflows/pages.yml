@@ -1,0 +1,59 @@
+# Publishes the public page: site/index.html plus the committed gallery it shows.
+# The page exists for readers who cannot run the software, so it ships only files that are already
+# in the repository and verified by tests/test_gallery.py -- nothing is generated at deploy time,
+# and a deploy therefore cannot show something the test has not already checked.
+name: pages
+#
+# MANUAL ONLY, ON PURPOSE, UNTIL PAGES IS ENABLED. `actions/configure-pages` fails outright on a
+# repository whose Pages source has not been set, so an automatic trigger would paint `main` red on
+# every push until somebody with repository settings turns it on:
+#     Settings -> Pages -> Build and deployment -> Source: GitHub Actions
+# Once that is set and one manual run has gone green, replace this block with the automatic trigger
+# below, which is what keeps the published page in step with the repository:
+#
+#   on:
+#     push:
+#       branches: [main]
+#       paths: ["site/**", "docs/gallery/**", ".github/workflows/pages.yml"]
+#     workflow_dispatch:
+#
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages          # one deploy at a time; a newer commit supersedes an in-flight one
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/configure-pages@v5
+      - name: Assemble the site
+        run: |
+          mkdir -p _site
+          cp site/index.html _site/
+          cp -r docs/gallery _site/gallery
+          # Every image the page asks for must be in what is about to be published: a deploy that
+          # 404s an image fails silently in the reader's browser, which is where it cannot be seen.
+          missing=0
+          for img in $(grep -o 'gallery/[a-z0-9_-]*\.svg' site/index.html | sort -u); do
+            [ -f "_site/$img" ] || { echo "missing from the artifact: $img" >&2; missing=1; }
+          done
+          [ "$missing" -eq 0 ]
+      - uses: actions/upload-pages-artifact@v4
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

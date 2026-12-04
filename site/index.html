@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seamwise — find the problems nobody owns</title>
+<meta name="description" content="Seamwise detects, sizes and assigns ownership of hybrid problems in organizations under concurrent change. See what it produces without installing anything.">
+<style>
+  :root {
+    --ink: #10243b; --ink-soft: #46586d; --line: #d8dee7; --bg: #ffffff;
+    --panel: #f5f7fa; --accent: #1f3a5f; --flag: #b3261e; --max: 68rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ink: #e7edf5; --ink-soft: #a3b1c2; --line: #2b3a4d; --bg: #0e1620;
+      --panel: #151f2b; --accent: #9ab8e0; --flag: #f2897f;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 400 17px/1.65 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 16px; }
+  a { color: var(--accent); }
+  h1, h2, h3 { line-height: 1.2; letter-spacing: -0.01em; }
+  h1 { font-size: clamp(1.9rem, 5.5vw, 3rem); margin: 0 0 .4rem; }
+  h2 { font-size: clamp(1.3rem, 3.4vw, 1.7rem); margin: 3rem 0 .8rem; }
+  h3 { font-size: 1.05rem; margin: 0 0 .3rem; }
+  p { margin: 0 0 1rem; max-width: 42rem; }
+  .lede { font-size: clamp(1.05rem, 2.4vw, 1.25rem); color: var(--ink-soft); max-width: 40rem; }
+  header { border-bottom: 1px solid var(--line); padding: 2.5rem 0 1.5rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; margin-bottom: 2rem; }
+  .mark { font-weight: 700; letter-spacing: .02em; }
+  .langs { display: flex; gap: .25rem; }
+  .langs button {
+    font: inherit; font-size: .85rem; padding: .3rem .7rem; cursor: pointer;
+    background: transparent; color: var(--ink-soft);
+    border: 1px solid var(--line); border-radius: 999px;
+  }
+  .langs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  figure { margin: 1.5rem 0; }
+  figure img { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  figcaption { font-size: .9rem; color: var(--ink-soft); margin-top: .5rem; max-width: 42rem; }
+  .grid { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin: 1.5rem 0; }
+  .grid figure { margin: 0; }
+  .note { background: var(--panel); border-left: 3px solid var(--accent); padding: 1rem 1.1rem; border-radius: 0 6px 6px 0; margin: 1.5rem 0; }
+  .note p:last-child { margin-bottom: 0; }
+  .note.caution { border-left-color: var(--flag); }
+  ol.stages { counter-reset: s; list-style: none; padding: 0; max-width: 42rem; }
+  ol.stages li { counter-increment: s; position: relative; padding-left: 2.6rem; margin-bottom: .9rem; }
+  ol.stages li::before {
+    content: counter(s); position: absolute; left: 0; top: .1rem;
+    width: 1.8rem; height: 1.8rem; border-radius: 50%; border: 1.5px solid var(--accent);
+    color: var(--accent); font-size: .85rem; font-weight: 700; display: grid; place-items: center;
+  }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; background: var(--panel); padding: .12em .4em; border-radius: 4px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1rem; overflow-x: auto; max-width: 42rem; }
+  pre code { background: none; padding: 0; }
+  footer { border-top: 1px solid var(--line); margin-top: 4rem; padding: 2rem 0 3rem; color: var(--ink-soft); font-size: .92rem; }
+  footer a { color: inherit; }
+  [lang]:not(:lang(x)) { }
+  body[data-lang="en"] [lang="es"], body[data-lang="es"] [lang="en"] { display: none; }
+</style>
+</head>
+<body data-lang="en">
+
+<header>
+  <div class="wrap">
+    <div class="bar">
+      <span class="mark">SEAMWISE</span>
+      <div class="langs">
+        <button type="button" data-set="en" aria-pressed="true">English</button>
+        <button type="button" data-set="es" aria-pressed="false">Español</button>
+      </div>
+    </div>
+    <h1><span lang="en">Find the problems nobody owns</span><span lang="es">Encuentra los problemas que nadie tiene</span></h1>
+    <p class="lede">
+      <span lang="en">When an organization changes several things at once, some problems belong to no single
+      department — so nobody sizes them and nobody owns them. Seamwise is a method for finding those,
+      measuring how big they really are, and naming who answers for them.</span>
+      <span lang="es">Cuando una organización cambia varias cosas a la vez, hay problemas que no son de
+      ningún departamento en concreto — así que nadie los dimensiona y nadie los asume. Seamwise es un
+      método para encontrarlos, medir cuán grandes son de verdad y nombrar quién responde por ellos.</span>
+    </p>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="note">
+    <p>
+      <span lang="en"><strong>Nothing to install to read this page.</strong> Every image below was drawn by the
+      software itself and is published exactly as it came out — not a mock-up made for a brochure.</span>
+      <span lang="es"><strong>No hace falta instalar nada para leer esta página.</strong> Todas las imágenes de
+      abajo las dibujó el propio software y se publican tal como salieron — no son maquetas hechas para un
+      folleto.</span>
+    </p>
+  </div>
+
+  <h2><span lang="en">The working surface</span><span lang="es">La superficie de trabajo</span></h2>
+  <p>
+    <span lang="en">The method is carried out on one sheet per stage. The sheet below is stage 3, where two
+    problems have been sized and the test for whether they collide has not yet been run. Regions that a later
+    stage fills say so, rather than sitting blank.</span>
+    <span lang="es">El método se lleva en una hoja por etapa. La de abajo es la etapa 3, donde dos problemas
+    ya se dimensionaron y todavía no se ha corrido la prueba de si colisionan. Las regiones que llena una
+    etapa posterior lo dicen, en vez de quedarse en blanco.</span>
+  </p>
+  <figure>
+    <a lang="en" href="gallery/panel-en-stage3.svg" title="Open full size"><img src="gallery/panel-en-stage3.svg" alt="Epicentre panel, stage 3 of 8: two problems sized, collision not yet tested"></a>
+    <a lang="es" href="gallery/panel-es-stage3.svg" title="Open full size"><img src="gallery/panel-es-stage3.svg" alt="Panel de epicentro, etapa 3 de 8: dos problemas dimensionados, colisión sin probar"></a>
+    <figcaption>
+      <span lang="en"><em>Tap or click any image to open it full size.</em> The footer of every sheet carries the version that drew it and the fingerprint of the
+      rule set it used, so a printed panel can be traced back to the rules in force when it was filled.</span>
+      <span lang="es"><em>Toca o pulsa cualquier imagen para abrirla a tamaño completo.</em> El pie de cada hoja lleva la versión que la dibujó y la huella del conjunto de reglas
+      que usó, de modo que un panel impreso se puede rastrear hasta las reglas vigentes cuando se llenó.</span>
+    </figcaption>
+  </figure>
+
+  <h2><span lang="en">Eight stages</span><span lang="es">Ocho etapas</span></h2>
+  <ol class="stages">
+    <li><span lang="en"><strong>Monitor</strong> — watch the indicators that would show something moving.</span><span lang="es"><strong>Monitorear</strong> — vigilar los indicadores que mostrarían que algo se mueve.</span></li>
+    <li><span lang="en"><strong>Recognize</strong> — decide that what moved is a problem worth opening.</span><span lang="es"><strong>Reconocer</strong> — decidir que lo que se movió es un problema que merece abrirse.</span></li>
+    <li><span lang="en"><strong>Size</strong> — measure it on each dimension and reach a band, 1 to 5.</span><span lang="es"><strong>Dimensionar</strong> — medirlo en cada dimensión y llegar a una banda, de 1 a 5.</span></li>
+    <li><span lang="en"><strong>Map waves</strong> — follow what it touches beyond where it started.</span><span lang="es"><strong>Mapear ondas</strong> — seguir lo que toca más allá de donde empezó.</span></li>
+    <li><span lang="en"><strong>Collision test</strong> — ask whether two problems are really one. This test is allowed to say no.</span><span lang="es"><strong>Prueba de colisión</strong> — preguntar si dos problemas son en realidad uno. Esta prueba puede decir que no.</span></li>
+    <li><span lang="en"><strong>Hybrid</strong> — if they do collide, record the hybrid as its own thing, with its own owner.</span><span lang="es"><strong>Híbrido</strong> — si colisionan, registrar el híbrido como algo propio, con su propio responsable.</span></li>
+    <li><span lang="en"><strong>Mode and response</strong> — choose how heavily to respond, and who is accountable.</span><span lang="es"><strong>Modo y respuesta</strong> — elegir con cuánto peso responder, y quién rinde cuentas.</span></li>
+    <li><span lang="en"><strong>Learn</strong> — write down what held and what did not, so the next case starts further along.</span><span lang="es"><strong>Aprender</strong> — anotar qué se sostuvo y qué no, para que el caso siguiente empiece más adelante.</span></li>
+  </ol>
+  <figure>
+    <a lang="en" href="gallery/panel-en-stage8.svg" title="Open full size"><img src="gallery/panel-en-stage8.svg" alt="Epicentre panel, stage 8 of 8, every region filled" loading="lazy"></a>
+    <a lang="es" href="gallery/panel-es-stage8.svg" title="Open full size"><img src="gallery/panel-es-stage8.svg" alt="Panel de epicentro, etapa 8 de 8, con todas las regiones llenas" loading="lazy"></a>
+    <figcaption>
+      <span lang="en">The same case at stage 8, with every region filled. All eight sheets, in both languages,
+      are in the <a href="https://github.com/mendozaantich/seamwise/blob/main/docs/GALLERY.md">gallery</a>.</span>
+      <span lang="es">El mismo caso en la etapa 8, con todas las regiones llenas. Las ocho hojas, en los dos
+      idiomas, están en la <a href="https://github.com/mendozaantich/seamwise/blob/main/docs/GALLERY.md">galería</a>.</span>
+    </figcaption>
+  </figure>
+
+  <h2><span lang="en">The ideas, one picture each</span><span lang="es">Las ideas, una imagen cada una</span></h2>
+  <div class="grid">
+    <figure>
+      <a lang="en" href="gallery/cycle-en.svg" title="Open full size"><img src="gallery/cycle-en.svg" alt="The complete cycle" loading="lazy"></a>
+      <a lang="es" href="gallery/cycle-es.svg" title="Open full size"><img src="gallery/cycle-es.svg" alt="El ciclo completo" loading="lazy"></a>
+      <figcaption><span lang="en"><strong>The cycle.</strong> How the eight stages close on themselves.</span><span lang="es"><strong>El ciclo.</strong> Cómo las ocho etapas se cierran sobre sí mismas.</span></figcaption>
+    </figure>
+    <figure>
+      <a lang="en" href="gallery/gate-en.svg" title="Open full size"><img src="gallery/gate-en.svg" alt="The collision gate" loading="lazy"></a>
+      <a lang="es" href="gallery/gate-es.svg" title="Open full size"><img src="gallery/gate-es.svg" alt="La compuerta de colisión" loading="lazy"></a>
+      <figcaption><span lang="en"><strong>The collision gate.</strong> The test that decides whether two problems are one — and is allowed to say no.</span><span lang="es"><strong>La compuerta de colisión.</strong> La prueba que decide si dos problemas son uno — y que puede decir que no.</span></figcaption>
+    </figure>
+    <figure>
+      <a lang="en" href="gallery/sizing_logic-en.svg" title="Open full size"><img src="gallery/sizing_logic-en.svg" alt="The sizing logic" loading="lazy"></a>
+      <a lang="es" href="gallery/sizing_logic-es.svg" title="Open full size"><img src="gallery/sizing_logic-es.svg" alt="La lógica de dimensionamiento" loading="lazy"></a>
+      <figcaption><span lang="en"><strong>Sizing.</strong> How a band is reached, and why the band acted on can exceed the one computed.</span><span lang="es"><strong>Dimensionamiento.</strong> Cómo se llega a una banda, y por qué la banda sobre la que se actúa puede superar a la calculada.</span></figcaption>
+    </figure>
+    <figure>
+      <a lang="en" href="gallery/counterexamples-en.svg" title="Open full size"><img src="gallery/counterexamples-en.svg" alt="Counterexamples" loading="lazy"></a>
+      <a lang="es" href="gallery/counterexamples-es.svg" title="Open full size"><img src="gallery/counterexamples-es.svg" alt="Contraejemplos" loading="lazy"></a>
+      <figcaption><span lang="en"><strong>Counterexamples.</strong> Two problems at once that are not a hybrid, and a hybrid the test misses.</span><span lang="es"><strong>Contraejemplos.</strong> Dos problemas a la vez que no son un híbrido, y un híbrido que la prueba no ve.</span></figcaption>
+    </figure>
+    <figure>
+      <a lang="en" href="gallery/portfolio-en.svg" title="Open full size"><img src="gallery/portfolio-en.svg" alt="The epicentre portfolio" loading="lazy"></a>
+      <a lang="es" href="gallery/portfolio-es.svg" title="Open full size"><img src="gallery/portfolio-es.svg" alt="La cartera de epicentros" loading="lazy"></a>
+      <figcaption><span lang="en"><strong>Portfolio.</strong> The recommended order of the records that are open.</span><span lang="es"><strong>Cartera.</strong> El orden recomendado de los expedientes abiertos.</span></figcaption>
+    </figure>
+    <figure>
+      <a lang="en" href="gallery/oversight_loop-en.svg" title="Open full size"><img src="gallery/oversight_loop-en.svg" alt="Human and AI oversight" loading="lazy"></a>
+      <a lang="es" href="gallery/oversight_loop-es.svg" title="Open full size"><img src="gallery/oversight_loop-es.svg" alt="Supervisión humana y de IA" loading="lazy"></a>
+      <figcaption><span lang="en"><strong>Oversight.</strong> What a person decided and what an AI proposed, compared task by task.</span><span lang="es"><strong>Supervisión.</strong> Lo que decidió una persona y lo que propuso una IA, comparados tarea por tarea.</span></figcaption>
+    </figure>
+  </div>
+
+  <h2><span lang="en">What this is not</span><span lang="es">Lo que esto no es</span></h2>
+  <div class="note caution">
+    <p>
+      <span lang="en">Every number in these images is an <strong>illustrative default</strong>, and the case
+      they describe is hypothetical: it is no real organization. The framework has <strong>not been validated
+      on real incident data</strong>. What the software guarantees is narrower and checkable — that it executes
+      the published rules exactly as written, that it refuses data it cannot validate rather than guessing,
+      and that every result carries the fingerprint of the rules that produced it.</span>
+      <span lang="es">Todas las cifras de estas imágenes son <strong>valores por omisión ilustrativos</strong>,
+      y el caso que describen es hipotético: no es ninguna organización real. El marco <strong>no se ha
+      validado con datos reales de incidentes</strong>. Lo que el software sí garantiza es más estrecho y
+      comprobable — que ejecuta las reglas publicadas exactamente como están escritas, que rechaza los datos
+      que no puede validar en vez de adivinarlos, y que todo resultado lleva la huella de las reglas que lo
+      produjeron.</span>
+    </p>
+  </div>
+
+  <h2><span lang="en">Running it yourself</span><span lang="es">Ejecutarlo tú mismo</span></h2>
+  <div class="note">
+    <p>
+      <span lang="en"><strong>Seamwise is not a standalone application.</strong> It is written in Python, so
+      running it needs that language runtime — version 3.10 or newer — already installed on the machine. It is
+      not bundled, and downloading Seamwise does not supply it. There is no installer, no <code>.exe</code>, no
+      icon to double-click and no window of its own: it runs from a command line and writes its results as
+      files you then open, which is how every image on this page was made.</span>
+      <span lang="es"><strong>Seamwise no es una aplicación independiente.</strong> Está escrito en Python, de
+      modo que ejecutarlo necesita ese paquete de lenguaje — versión 3.10 o superior — ya instalado en la
+      máquina. No viene incluido, y descargar Seamwise no lo aporta. No hay instalador, ni <code>.exe</code>,
+      ni icono para hacer doble clic, ni ventana propia: se ejecuta desde una línea de órdenes y escribe sus
+      resultados como archivos que luego abres, que es como se hicieron todas las imágenes de esta página.</span>
+    </p>
+  </div>
+  <p>
+    <span lang="en">It is not published on PyPI, so <code>pip install seamwise</code> does not work. Install the
+    wheel attached to the latest release, or clone the repository:</span>
+    <span lang="es">No está publicado en PyPI, así que <code>pip install seamwise</code> no funciona. Instala el
+    wheel adjunto a la última release, o clona el repositorio:</span>
+  </p>
+<pre><code>git clone https://github.com/mendozaantich/seamwise.git
+cd seamwise
+pip install ".[api,security]"
+seamwise demo</code></pre>
+  <p>
+    <span lang="en">On Windows, use <code>py -m pip</code> in place of <code>pip</code>, and tick
+    <em>Add python.exe to PATH</em> in the first screen of the python.org installer — otherwise <code>pip</code>
+    will not be found and the error will look like the software's fault.</span>
+    <span lang="es">En Windows, usa <code>py -m pip</code> en lugar de <code>pip</code>, y marca
+    <em>Add python.exe to PATH</em> en la primera pantalla del instalador de python.org — si no,
+    <code>pip</code> no se encuentra y el error parece culpa del software.</span>
+  </p>
+
+  <h2><span lang="en">The paper, the code and how to cite them</span><span lang="es">El documento, el código y cómo citarlos</span></h2>
+  <p>
+    <span lang="en">The software is the executable reference implementation of a working paper. Both are
+    archived together, with dated and citable records:</span>
+    <span lang="es">El software es la implementación de referencia ejecutable de un documento de trabajo. Los
+    dos están archivados juntos, con registros fechados y citables:</span>
+  </p>
+  <ul>
+    <li><a href="https://zenodo.org/communities/when-problems-collide"><span lang="en">Zenodo community — the paper and the software together</span><span lang="es">Comunidad en Zenodo — el documento y el software juntos</span></a></li>
+    <li><a href="https://doi.org/10.5281/zenodo.24806608"><span lang="en">The paper</span><span lang="es">El documento</span></a> — <code>10.5281/zenodo.24806608</code></li>
+    <li><a href="https://doi.org/10.5281/zenodo.24637779"><span lang="en">The software</span><span lang="es">El software</span></a> — <code>10.5281/zenodo.24637779</code></li>
+    <li><a href="https://github.com/mendozaantich/seamwise"><span lang="en">Source code on GitHub</span><span lang="es">Código fuente en GitHub</span></a></li>
+  </ul>
+  <p>
+    <span lang="en">Both DOIs above point at every version, which is what a citation should name. Each
+    individual release has its own DOI as well, listed in <code>PROVENANCE.md</code>.</span>
+    <span lang="es">Las dos DOI de arriba apuntan a todas las versiones, que es lo que una cita debe nombrar.
+    Cada release individual tiene además su propia DOI, listada en <code>PROVENANCE.md</code>.</span>
+  </p>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>
+      <span lang="en">Seamwise — Jorge R. Mendoza A. Software under AGPL-3.0-or-later; the paper under
+      CC BY-NC-ND 4.0. This page is built from images the software generates, and a test fails if they drift
+      from what the code produces.</span>
+      <span lang="es">Seamwise — Jorge R. Mendoza A. Software bajo AGPL-3.0-or-later; el documento bajo
+      CC BY-NC-ND 4.0. Esta página se construye con imágenes que genera el software, y una prueba falla si se
+      desvían de lo que el código produce.</span>
+    </p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var body = document.body;
+    var buttons = document.querySelectorAll('.langs button');
+    function set(lang) {
+      body.setAttribute('data-lang', lang);
+      document.documentElement.setAttribute('lang', lang);
+      buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.set === lang)); });
+      try { localStorage.setItem('seamwise-lang', lang); } catch (e) { /* private window, blocked storage */ }
+    }
+    buttons.forEach(function (b) { b.addEventListener('click', function () { set(b.dataset.set); }); });
+    var saved = null;
+    try { saved = localStorage.getItem('seamwise-lang'); } catch (e) { saved = null; }
+    if (saved !== 'en' && saved !== 'es') {
+      saved = (navigator.language || 'en').toLowerCase().indexOf('es') === 0 ? 'es' : 'en';
+    }
+    set(saved);
+  })();
+</script>
+</body>
+</html>
