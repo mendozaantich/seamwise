@@ -9,6 +9,28 @@
 4. Register each release that changes protected expression with the U.S. Copyright Office (computer
    program), and deposit it in Zenodo (or OSF with embargo) to obtain a dated, citable record.
 
+## Writing the release notes
+
+Zenodo archives the GitHub release description as the record's description, and **it does not render
+Markdown**. Asterisks, pipes and `[text](link)` arrive literally and stay there permanently, on the page
+a reader lands on after following the DOI. The 1.6.0 record had to be rewritten by hand for exactly this.
+
+So the notes that go in a release are written to survive losing their formatting:
+
+- **Prose over structure.** A sentence that carries its own meaning reads the same formatted or not. A
+  table does not: unrendered, it becomes a row of pipes.
+- **Full URLs, not reference links.** `https://github.com/.../0013-...md` works as plain text;
+  `[ADR 0013](docs/adr/0013-...md)` does not, and a repository-relative path resolves nowhere from
+  Zenodo even when it does render.
+- **No inline code fences for anything the sentence needs.** Backticks are not punctuation to a reader
+  who sees them.
+- **The whole changelog is not a release description.** A citable landing page states what the software
+  is, what changed at the level of a reader deciding whether to upgrade, and links to `CHANGELOG.md` for
+  the rest. The record is read by people arriving from a DOI, not by maintainers reading a diff.
+
+After publishing, open the Zenodo record and read it as a stranger would. If the description shows
+`**`, `|` or a bare `](`, fix it there: editing the record's metadata does not change its DOI.
+
 ## Users: verifying a release before use
 ```bash
 gh attestation verify seamwise-1.5.1-py3-none-any.whl --owner mendozaantich
