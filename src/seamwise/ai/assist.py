@@ -92,10 +92,17 @@ def _valid(kind: str, v: Any) -> bool:
 
 
 def validate_output(task: str, raw: str, state: AiState, max_chars: int = 4000) -> tuple[dict[str, Any], list[str]]:
-    """Parse and filter a model answer. Returns (content, violations); raises if it is not a JSON object."""
+    """Parse and filter a model answer. Returns (content, violations); raises `ValidationError` for anything
+    that is not one JSON object."""
     if len(raw) > max_chars:
         raise ValidationError("model output too long")
-    data = json.loads(raw)
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        # A model answer that is not JSON is bad data, not a bug in this module, and the caller has to be
+        # able to tell those apart: it retries the model for one and must not retry for the other. Both
+        # `JSONDecodeError` and CPython's refusal to convert an over-long integer literal are `ValueError`.
+        raise ValidationError(f"model output is not JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise ValidationError("model output is not a JSON object")
     schema = {**SCHEMAS[task], **COMMON}

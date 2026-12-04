@@ -144,6 +144,30 @@ def test_deciding_and_unknown_keys_are_stripped():
         assist.validate_output("intake", "[1]", AiState.SHADOW)
 
 
+def test_a_model_answer_that_is_not_one_json_object_is_refused_by_name():
+    """Eleven shapes a real model answer arrives in. The caller has to tell bad data from a bug in here:
+    it retries the model for the first and must not retry for the second."""
+    ok = json.dumps({"rationale": "r", "confidence": "high"})
+    for raw in (
+        "",  # a refusal, or a stream that was cut
+        "   \n ",
+        f"```json\n{ok}\n```",  # the commonest shape of a real answer
+        f"Here is the answer:\n{ok}",
+        f"{ok}\nHope that helps!",
+        ok[:-3],  # truncated at the token limit
+        ok + ok,  # two objects
+        "{'rationale': 'r'}",  # a Python literal, not JSON
+        '{"rationale": "r",}',  # trailing comma
+        "I cannot help with that.",
+    ):
+        with pytest.raises(ValidationError):
+            assist.validate_output("lesson", raw, AiState.SHADOW)
+    # CPython refuses to convert an integer literal of over 4300 digits (the CVE-2020-10735 mitigation),
+    # and that arrives as a plain ValueError from inside the parser.
+    with pytest.raises(ValidationError):
+        assist.validate_output("lesson", '{"x": ' + "9" * 4500 + "}", AiState.SHADOW, max_chars=10000)
+
+
 def test_prompt_injection_text_is_only_data(setup):
     _, _, hreg, h, ctl, _ = setup
     ctl.enable(_policy(h, state=AiState.ASSISTED))
