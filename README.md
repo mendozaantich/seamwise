@@ -6,6 +6,7 @@ Seamwise is the executable reference implementation of:
 
 > Mendoza A., J. R. (2026). *When Problems Collide: A Framework for Detecting, Sizing and Assigning
 > Ownership of Hybrid Problems in Organizations under Concurrent Change* (Version 1.7) [Working paper].
+> Zenodo. <https://doi.org/10.5281/zenodo.24806608>
 
 The code executes the document's rules exactly as written in v1.1–v1.7, and the text was corrected where
 the code exposed gaps (see `docs/CONVENTIONS.md`). Every numeric value is an **illustrative default**;

@@ -18,10 +18,20 @@ the English edition is the author's translation of it.
 
 Licence: CC BY-NC-ND 4.0. The document is a separate work from this software, which is under AGPL-3.0-or-later.
 
-Neither edition is posted on a public preprint server. An English edition was submitted to SSRN and was
-not accepted for posting, so nothing was ever published there; a submission identifier is not a
-publication, and this file no longer cites one. The digests above are of the files as deposited with the
-U.S. Copyright Office (section 2), which is what makes a copy checkable wherever one turns up.
+The English edition was deposited in Zenodo on 3 December 2026 and is open access there:
+
+| DOI | What it resolves to |
+|---|---|
+| [10.5281/zenodo.24806608](https://doi.org/10.5281/zenodo.24806608) | the document, latest edition — **cite this one** |
+| [10.5281/zenodo.24806609](https://doi.org/10.5281/zenodo.24806609) | version 1.7 specifically |
+
+The file published there is the one fingerprinted above, byte for byte: the same PDF was deposited with
+the U.S. Copyright Office (section 2), so one digest covers both, and the record states it beside the
+file. Download it and run `sha256sum` on it — that is the check this section exists for.
+
+The Spanish edition is not yet posted anywhere. Neither edition is on a preprint server: an English
+edition was submitted to SSRN and was not accepted for posting, so nothing was ever published there. A
+submission identifier is not a publication, and this file no longer cites one.
 
 ## 2. Copyright deposits
 

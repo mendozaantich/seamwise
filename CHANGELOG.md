@@ -105,6 +105,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   the `format` this build reads, and a `records` count that agrees with the object, and requires the
   object itself to be a JSON array of objects. A store whose manifests were written by hand must
   supply all four.
+- **The framework document now has a DOI, and the three files that cite it say so.** It was deposited in
+  Zenodo on 3 December 2026 under CC BY-NC-ND 4.0: concept DOI `10.5281/zenodo.24806608`, version 1.7 at
+  `10.5281/zenodo.24806609`. `CITATION.cff` had carried a commented placeholder since the repository was
+  published, so a tool reading it got a citation with no identifier. The two Zenodo records now point at
+  each other — the software `isSupplementTo` the document, the document `isSupplementedBy` the software —
+  both by concept DOI, so the link survives every future version of either. `PROVENANCE.md` records the
+  deposit and keeps the digest beside it: the published PDF is the one fingerprinted there, byte for
+  byte, so `sha256sum` on the download is the check.
 
 ## [1.6.0] — 2026-12-01
 
