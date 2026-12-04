@@ -73,14 +73,29 @@ def _schema(task: str) -> dict[str, str]:
     return SCHEMAS[task]
 
 
+def _encodable(v: str) -> bool:
+    """A string this package can actually store. `json.loads` accepts a lone surrogate escape, and the
+    string it produces cannot be encoded as UTF-8: it cannot be hashed, and it cannot be written to the
+    audit log. Rejecting it here keeps that failure at the boundary that read it."""
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _valid(kind: str, v: Any) -> bool:
     if kind == "str":
-        return isinstance(v, str) and len(v) <= 2000
+        return isinstance(v, str) and len(v) <= 2000 and _encodable(v)
     if kind == "str_list":
-        return isinstance(v, list) and len(v) <= 50 and all(isinstance(x, str) and len(x) <= 300 for x in v)
+        return (
+            isinstance(v, list)
+            and len(v) <= 50
+            and all(isinstance(x, str) and len(x) <= 300 and _encodable(x) for x in v)
+        )
     if kind == "pairs":
         return isinstance(v, list) and all(
-            isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) for x in p) for p in v
+            isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) and _encodable(x) for x in p) for p in v
         )
     if kind == "root_cause":
         return v in ROOT_CAUSES
@@ -120,7 +135,11 @@ def validate_output(task: str, raw: str, state: AiState, max_chars: int = 4000) 
     content: dict[str, Any] = {}
     violations: list[str] = []
     for k, v in data.items():
-        if k in DECIDING_KEYS:
+        if not _encodable(k):
+            # An unknown key is reported in `violations`, which goes on to the audit log: a key that
+            # cannot be encoded would break the record of the run rather than the run's content.
+            violations.append("unencodable key")
+        elif k in DECIDING_KEYS:
             violations.append(f"attempted decision: {k}")
         elif k not in schema:
             violations.append(f"unknown key: {k}")

@@ -180,6 +180,34 @@ def test_the_boundary_checks_its_own_two_arguments():
             assist.validate_output("lesson", raw, AiState.SHADOW)  # type: ignore[arg-type]
 
 
+def test_a_string_that_cannot_be_encoded_is_a_violation_not_a_dead_run(setup):
+    """A lone surrogate escape parses, and the string it yields cannot be encoded as UTF-8. It passed
+    validation, then killed the run two steps later -- while writing the audit record of that run."""
+    _, _, hreg, h, ctl, log = setup
+    ctl.enable(_policy(h, state=AiState.ASSISTED))
+    lone = chr(0xD800)
+    for answer in (
+        json.dumps({"rationale": lone}),  # in a value, which reached content
+        json.dumps({"missing_data": [lone]}),
+        json.dumps({lone: "x"}),  # in an unknown key, which reached violations
+        json.dumps({"root_cause_hypothesis": "technical", "rationale": "ok" + lone}),
+    ):
+        prov = provider.CallableProvider("surrogate", lambda _s, _p, a=answer: a)
+        p = assist.run(ctl, hreg, prov, "T1", "intake", "A", {}, assist.Ledger(), audit_log=log)
+        assert p is not None and p.violations
+        assert all(_encodable_everywhere(x) for x in p.violations)
+        assert lone not in json.dumps(p.content)
+    assert verify_log(log.path)[0]  # the chain survived every one of them
+
+
+def _encodable_everywhere(s: str) -> bool:
+    try:
+        s.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def test_prompt_injection_text_is_only_data(setup):
     _, _, hreg, h, ctl, _ = setup
     ctl.enable(_policy(h, state=AiState.ASSISTED))
