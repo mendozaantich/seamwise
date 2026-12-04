@@ -208,6 +208,17 @@ def _encodable_everywhere(s: str) -> bool:
     return True
 
 
+def test_a_tag_value_that_is_not_a_taxonomy_string_is_refused():
+    """TAXONOMY declares the stage facet as the strings "1" to "8", and the check compared with `str(x)`:
+    an integer matched the digit string and was then stored as an integer."""
+    for tags in ({"stage": 3}, {"stage": [3]}, {"stage": [1, "2"]}, {"measure": 0}):
+        _, v = assist.validate_output("lesson", json.dumps({"lesson_tags": tags}), AiState.SHADOW)
+        assert "invalid value: lesson_tags" in v
+    good = {"stage": ["3"], "root_cause": "process"}
+    content, v = assist.validate_output("lesson", json.dumps({"lesson_tags": good}), AiState.SHADOW)
+    assert content == {"lesson_tags": good} and v == []
+
+
 def test_prompt_injection_text_is_only_data(setup):
     _, _, hreg, h, ctl, _ = setup
     ctl.enable(_policy(h, state=AiState.ASSISTED))

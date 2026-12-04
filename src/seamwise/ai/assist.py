@@ -105,7 +105,8 @@ def _valid(kind: str, v: Any) -> bool:
         from ..knowledge.base import TAXONOMY
 
         return isinstance(v, dict) and all(
-            f in TAXONOMY and all(str(x) in TAXONOMY[f] for x in (x_ if isinstance(x_, list) else [x_]))
+            f in TAXONOMY
+            and all(isinstance(x, str) and x in TAXONOMY[f] for x in (x_ if isinstance(x_, list) else [x_]))
             for f, x_ in v.items()
         )
     if kind == "band":
