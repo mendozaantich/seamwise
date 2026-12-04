@@ -168,6 +168,18 @@ def test_a_model_answer_that_is_not_one_json_object_is_refused_by_name():
         assist.validate_output("lesson", '{"x": ' + "9" * 4500 + "}", AiState.SHADOW, max_chars=10000)
 
 
+def test_the_boundary_checks_its_own_two_arguments():
+    """An unknown task indexed a dict, and an answer that is not text was measured and parsed."""
+    ok = json.dumps({"rationale": "r"})
+    with pytest.raises(ValidationError):
+        assist.validate_output("no_such_task", ok, AiState.SHADOW)
+    with pytest.raises(ValidationError):
+        assist.build_prompt("no_such_task", "A", {})
+    for raw in (None, ok.encode(), {"rationale": "r"}, 7):
+        with pytest.raises(ValidationError):
+            assist.validate_output("lesson", raw, AiState.SHADOW)  # type: ignore[arg-type]
+
+
 def test_prompt_injection_text_is_only_data(setup):
     _, _, hreg, h, ctl, _ = setup
     ctl.enable(_policy(h, state=AiState.ASSISTED))

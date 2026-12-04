@@ -58,12 +58,19 @@ def safe_input(case: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_prompt(task: str, record: str, case: dict[str, Any]) -> str:
-    schema = {**SCHEMAS[task], **COMMON}
+    schema = {**_schema(task), **COMMON}
     header = json.dumps({"task": task, "record": record}, sort_keys=True)
     return (
         f"{header}\nTask: {task}. Return one JSON object with only these keys: {json.dumps(schema, sort_keys=True)}.\n"
         f"<case>\n{json.dumps(safe_input(case), ensure_ascii=False, sort_keys=True)}\n</case>"
     )
+
+
+def _schema(task: str) -> dict[str, str]:
+    """The output schema for a task. An unknown task is bad input, not a missing key."""
+    if task not in SCHEMAS:
+        raise ValidationError(f"unknown AI task {task!r}")
+    return SCHEMAS[task]
 
 
 def _valid(kind: str, v: Any) -> bool:
@@ -94,6 +101,10 @@ def _valid(kind: str, v: Any) -> bool:
 def validate_output(task: str, raw: str, state: AiState, max_chars: int = 4000) -> tuple[dict[str, Any], list[str]]:
     """Parse and filter a model answer. Returns (content, violations); raises `ValidationError` for anything
     that is not one JSON object."""
+    if not isinstance(raw, str):
+        # A provider wrapper that hands back a vendor's null content field, or bytes, is not answering
+        # with text; `len` and `json.loads` would both raise a bare `TypeError` on it.
+        raise ValidationError(f"model output is not text but {type(raw).__name__}")
     if len(raw) > max_chars:
         raise ValidationError("model output too long")
     try:
@@ -105,7 +116,7 @@ def validate_output(task: str, raw: str, state: AiState, max_chars: int = 4000) 
         raise ValidationError(f"model output is not JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise ValidationError("model output is not a JSON object")
-    schema = {**SCHEMAS[task], **COMMON}
+    schema = {**_schema(task), **COMMON}
     content: dict[str, Any] = {}
     violations: list[str] = []
     for k, v in data.items():
