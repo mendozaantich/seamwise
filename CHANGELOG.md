@@ -84,6 +84,43 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   one's rules, so a field that changes meaning between formats changed it silently, and a record count
   that disagreed with the object it describes was accepted without comment. Both are checked after the
   digest, so integrity is settled before any declaration is interpreted.
+- **A model answer that is not one JSON object is refused by name.** `validate_output` is where a
+  model's answer enters, and a model's answer is untrusted by definition. Of thirty-seven malformations
+  driven through it, fifteen came back as an untyped exception and two were accepted in silence. Eleven
+  of the fifteen are the likeliest answers the function will ever see: empty because the model refused,
+  wrapped in a ```json fence, prose before or after the object, truncated at the token limit, two
+  objects, a Python literal, a trailing comma — all `JSONDecodeError` — and an integer literal of over
+  4300 digits, which CPython refuses to convert with a plain `ValueError`. The caller cannot tell "the
+  model answered badly" from "this module is broken", and the difference decides what it does next:
+  `run` retries the model for the first and must not retry for the second. The fence and the
+  surrounding prose are refused rather than stripped, because finding where the JSON starts inside an
+  arbitrary answer is a parser of our own invention at a trust boundary.
+- **The model boundary checks its own two arguments.** Both public entry points indexed `SCHEMAS` with
+  the task they were handed, so an unknown task left a bare `KeyError`, indistinguishable from this
+  module losing a schema it owns. And `raw` was annotated `str` with nothing enforcing it: a provider
+  wrapper handing back a vendor's null content field — what a vendor returns when a model emits only
+  tool calls, or refuses — made `len(raw)` raise `TypeError`, which is not a `ValueError` and so
+  escapes even the guard in `run`, so the whole run died instead of recording a proposal with a
+  violation. Bytes were worse because they worked, passing silently for valid UTF-8 and raising
+  `UnicodeDecodeError` for anything else.
+- **A model string that cannot be encoded is refused where it is read.** The silent one, and the worst
+  class: validation passed and the run died two steps from the boundary that admitted the data.
+  `json.loads` accepts a lone surrogate escape, and the string it yields cannot be encoded as UTF-8 —
+  yet it satisfied every check in `_valid`, because it is a string and it is short. So it reached
+  `content`, and `run` then hashed a body containing it: `UnicodeEncodeError`, which is not a
+  `ValueError` and so escapes the guard around `validate_output` too. The model had already been
+  called and nothing was recorded. The key path is worse: an unknown key is reported in `violations`,
+  violations go into the audit log's `detail`, and the log hashes and writes every entry — so one
+  malformed key killed the run while writing the hash-chained record of that run, which is what the
+  governance process reads to know a model was called at all. A model emits a lone surrogate the
+  moment it half-writes an escape for a character outside the BMP, or echoes back input that held one.
+- **A proposed tag is compared against the taxonomy without being coerced.** `TAXONOMY` declares the
+  stage facet as the strings "1" through "8", and the check asked whether `str(x)` was in it, so an
+  integer matched its own digit string and was then stored as an integer: `{"stage": 3}` and
+  `{"stage": [1, "2"]}` were accepted, and the ledger held a facet value of a type the taxonomy does
+  not contain, for a human to copy into a lesson whose `tags` are declared as pairs of strings. Silent,
+  like `int(True) == 1` accepting `version: true` in `lesson_from_dict`: a comparison that coerces is
+  not a comparison.
 - **`PROVENANCE.md`, `README.md` and `CITATION.cff` no longer cite a preprint that was never posted.**
   All three pointed at an SSRN abstract id and an author page that return 404: the English edition was
   submitted and not accepted, so a submission identifier was being cited as a publication. A dead link in
