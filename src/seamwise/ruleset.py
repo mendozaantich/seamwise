@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
@@ -112,6 +113,30 @@ class Ruleset:
         return cls.from_mapping(data)
 
 
+def _bounds(value: Any, where: str, *, non_negative: bool = False) -> None:
+    """Four real, finite, strictly increasing numbers.
+
+    Finiteness is checked before the ordering, because a non-finite value defeats the ordering
+    check itself: every comparison against NaN is False, so `a >= b` never fires and a table
+    holding NaN passes as "strictly increasing". Downstream, `band_from_boundaries` bisects that
+    table, which is no longer sorted, and returns a band nobody can account for.
+    """
+    if not isinstance(value, (list, tuple)):
+        raise RulesetIntegrityError(f"{where} must be a list of 4 numbers, got {type(value).__name__}")
+    if len(value) != 4:
+        raise RulesetIntegrityError(f"{where}: need 4 bounds, got {len(value)}")
+    for b in value:
+        # `isinstance(True, int)` is True, so booleans are excluded by name.
+        if isinstance(b, bool) or not isinstance(b, (int, float)):
+            raise RulesetIntegrityError(f"{where}: {b!r} is not a number")
+        if isinstance(b, float) and not math.isfinite(b):
+            raise RulesetIntegrityError(f"{where}: {b!r} is not finite")
+        if non_negative and b < 0:
+            raise RulesetIntegrityError(f"{where}: bounds must be non-negative, got {b!r}")
+    if any(a >= b for a, b in itertools.pairwise(value)):
+        raise RulesetIntegrityError(f"{where}: bounds must be strictly increasing")
+
+
 def _object(value: Any, where: str) -> Mapping[str, Any]:
     """A section that is not an object is not a section: say so instead of indexing it."""
     if not isinstance(value, Mapping):
@@ -130,21 +155,14 @@ def _validate(data: Mapping[str, Any]) -> None:
     for key in _TABLE_KEYS.values():
         table = _object(tables.get(key, {}), f"archetype_tables.{key}")
         for arch in Archetype:
-            bounds = table.get(arch.value)
-            if (
-                not isinstance(bounds, list)
-                or len(bounds) != 4
-                or any(isinstance(b, bool) or not isinstance(b, (int, float)) for b in bounds)
-                or any(b < 0 for b in bounds)
-                or any(a >= b for a, b in itertools.pairwise(bounds))
-            ):
-                raise RulesetIntegrityError(f"{key}.{arch.value}: need 4 strictly increasing non-negative bounds")
+            _bounds(table.get(arch.value), f"{key}.{arch.value}", non_negative=True)
     calibration = _object(data["calibration"], "calibration")
     if "robust_z_boundaries" not in calibration:
         raise RulesetIntegrityError("calibration.robust_z_boundaries is missing")
-    z = calibration["robust_z_boundaries"]
-    if len(z) != 4 or any(a >= b for a, b in itertools.pairwise(z)):
-        raise RulesetIntegrityError("calibration.robust_z_boundaries must be 4 increasing values")
+    # The same check as the archetype tables, which it did not share: this one tested only the
+    # length and the ordering, so four characters, four booleans or four alphabetically ordered
+    # strings passed, and a NaN or an Infinity passed as well.
+    _bounds(calibration["robust_z_boundaries"], "calibration.robust_z_boundaries")
     # An object, not just something `sorted` happens to order: `sorted("12345")` is
     # `["1", "2", "3", "4", "5"]`, so the string "12345" passed this check and was stored as a
     # rule set whose five response tiers are five characters.
