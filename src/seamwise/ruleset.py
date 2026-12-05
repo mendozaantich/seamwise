@@ -140,6 +140,11 @@ class Ruleset:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise RulesetIntegrityError(f"cannot read rule set {path}: {exc}") from exc
+        except RecursionError as exc:
+            # Version-dependent: CPython 3.12 and later parse 3000 levels without recursing
+            # through Python frames, 3.10 and 3.11 raise here at about 1000. CI runs all four,
+            # so where the recursion happens is not something a caller can be asked to know.
+            raise RulesetIntegrityError(f"rule set {path} is nested too deeply to read") from exc
         return cls.from_mapping(data)
 
 
@@ -209,6 +214,6 @@ def canonical() -> Ruleset:
     try:
         raw = resources.files("seamwise.rulesets").joinpath(CANONICAL_FILE).read_text(encoding="utf-8")
         data = json.loads(raw)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         raise RulesetIntegrityError(f"the packaged canonical rule set cannot be read: {exc}") from exc
     return Ruleset.from_mapping(data, expect_canonical=True)

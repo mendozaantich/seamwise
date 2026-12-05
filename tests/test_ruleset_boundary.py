@@ -170,12 +170,30 @@ def test_value_that_does_not_serialize() -> None:
         R.Ruleset.from_mapping(_with(reach={1, 2}))
 
 
+def _nested(depth: int) -> object:
+    value: object = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
 def test_deep_nesting_inside_a_section_that_is_not_inspected() -> None:
-    # The parser handles this; what recurses is hashing and freezing the parsed structure.
+    # Built without the parser on purpose: this case is about hashing and freezing an
+    # already-parsed structure, which recurses through Python frames on every version.
     data = good()
-    data["reach"] = json.loads("[" * 2000 + "]" * 2000)
+    data["reach"] = _nested(2000)
     with pytest.raises(RulesetIntegrityError):
         R.Ruleset.from_mapping(data)
+
+
+def test_deep_nesting_in_a_file_is_a_bad_file_on_every_version(tmp_path: Path) -> None:
+    # Where the recursion happens depends on the runtime: CPython 3.12 and later parse 3000
+    # levels and fail later, while 3.10 and 3.11 raise inside the parser at about 1000. The
+    # caller is owed the same answer either way.
+    p = tmp_path / "rs.json"
+    p.write_text("[" * 2000 + "]" * 2000, encoding="utf-8")
+    with pytest.raises(RulesetIntegrityError):
+        R.Ruleset.from_file(p)
 
 
 def test_lone_surrogate_in_a_sop_pack() -> None:
