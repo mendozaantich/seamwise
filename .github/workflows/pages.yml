@@ -8,8 +8,22 @@ name: pages
 # repository whose Pages source has not been set, so an automatic trigger would paint `main` red on
 # every push until somebody with repository settings turns it on:
 #     Settings -> Pages -> Build and deployment -> Source: GitHub Actions
-# Once that is set and one manual run has gone green, replace this block with the automatic trigger
-# below, which is what keeps the published page in step with the repository:
+#
+# HOW TO TELL WHETHER IT IS SET, from a maintenance session. Not by curl: the container cannot reach
+# github.io at all -- it cannot reach docs.github.com either, so a 000 there says nothing about the
+# site. Not by the Pages REST API either: the proxy answers 403 on repos/{owner}/{repo}/pages, for
+# reading as much as for writing. The one check that answers is to run this workflow and read the
+# error:
+#     gh api -X POST repos/<owner>/<repo>/actions/workflows/pages.yml/dispatches -f ref=main
+#     gh run list --workflow=pages.yml --limit 1
+# A failed `build` whose log says "Get Pages site failed" means the source is still unset, and the
+# only fix is the setting above. `enablement: true` on configure-pages does NOT avoid that click: it
+# requires a token other than GITHUB_TOKEN -- a PAT with `repo` scope, or an App with
+# administration:write -- and storing a credential that broad to save one click is a bad trade in a
+# repository whose whole posture is provenance and least privilege.
+#
+# Once the source is set and one manual run has gone green, replace this block with the automatic
+# trigger below, which is what keeps the published page in step with the repository:
 #
 #   on:
 #     push:
