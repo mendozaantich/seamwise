@@ -8,7 +8,8 @@ does, not as a promise about it.
 
 **Seamwise itself is not a standalone application**: it is written in Python, and running it needs
 that language runtime (3.10 or newer) installed on the machine first, which Seamwise does not bundle
-and cannot supply. This page is the way around that. It needs no Python, no install and no download — GitHub renders these files in the browser, on a phone
+and cannot supply. This page is the way around that. There is also a page that walks through all of this in plain language, at
+<https://mendozaantich.github.io/seamwise/>. It needs no Python, no install and no download — GitHub renders these files in the browser, on a phone
 as well as on a desktop. If you do want to run it, `README.md` has the install steps.
 
 Every number in these images is an **illustrative default** from a hypothetical guiding case. They

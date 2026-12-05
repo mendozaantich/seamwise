@@ -15,14 +15,17 @@ Seamwise is the executable reference implementation of:
 > icon to double-click and no window of its own: it runs from a command line and writes its results
 > as files you then open. See **[Install](#install)**.
 >
-> **To look rather than to run, nothing is needed at all:** the panels and figures in
-> **[`docs/GALLERY.md`](docs/GALLERY.md)** are the software's own output, committed to this repository
-> and rendered by the browser.
+> **To look rather than to run, nothing is needed at all:** start at
+> **<https://mendozaantich.github.io/seamwise/>**, which explains the method in plain language and
+> shows what the software draws. Every panel and figure is in
+> **[`docs/GALLERY.md`](docs/GALLERY.md)** — all of it the software's own output, committed to this
+> repository and rendered by the browser.
 
 Both the paper and this software are archived together in the Zenodo community
 [**when-problems-collide**](https://zenodo.org/communities/when-problems-collide), which is the one
 link that shows what the framework is and what runs it, with no install and nothing to download.
-What the software draws is in [`docs/GALLERY.md`](docs/GALLERY.md), rendered in the browser.
+What the software draws is at <https://mendozaantich.github.io/seamwise/> and, file by file, in
+[`docs/GALLERY.md`](docs/GALLERY.md).
 
 ![Epicentre panel, stage 3 of 8 — the working surface Seamwise fills in](docs/gallery/panel-en-stage3.svg)
 

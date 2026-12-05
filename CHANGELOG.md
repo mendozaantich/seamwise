@@ -132,6 +132,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Added
 
+- **The public page is live at <https://mendozaantich.github.io/seamwise/>**, and `README.md` and
+  `docs/GALLERY.md` point at it. The deploy workflow runs on its own now that the repository's Pages
+  source is set; it was manual-only for a day because `actions/configure-pages` fails outright
+  without that setting.
 - **A public page, for a reader who will not clone a repository.** `site/index.html` is a single
   self-contained page — bilingual, legible on a phone, with no external fonts, scripts or stylesheets,
   matching the engine's own zero-dependency posture — that explains in plain language what the method

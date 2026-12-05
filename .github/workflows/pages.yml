@@ -3,35 +3,15 @@
 # in the repository and verified by tests/test_gallery.py -- nothing is generated at deploy time,
 # and a deploy therefore cannot show something the test has not already checked.
 name: pages
-#
-# MANUAL ONLY, ON PURPOSE, UNTIL PAGES IS ENABLED. `actions/configure-pages` fails outright on a
-# repository whose Pages source has not been set, so an automatic trigger would paint `main` red on
-# every push until somebody with repository settings turns it on:
-#     Settings -> Pages -> Build and deployment -> Source: GitHub Actions
-#
-# HOW TO TELL WHETHER IT IS SET, from a maintenance session. Not by curl: the container cannot reach
-# github.io at all -- it cannot reach docs.github.com either, so a 000 there says nothing about the
-# site. Not by the Pages REST API either: the proxy answers 403 on repos/{owner}/{repo}/pages, for
-# reading as much as for writing. The one check that answers is to run this workflow and read the
-# error:
-#     gh api -X POST repos/<owner>/<repo>/actions/workflows/pages.yml/dispatches -f ref=main
-#     gh run list --workflow=pages.yml --limit 1
-# A failed `build` whose log says "Get Pages site failed" means the source is still unset, and the
-# only fix is the setting above. `enablement: true` on configure-pages does NOT avoid that click: it
-# requires a token other than GITHUB_TOKEN -- a PAT with `repo` scope, or an App with
-# administration:write -- and storing a credential that broad to save one click is a bad trade in a
-# repository whose whole posture is provenance and least privilege.
-#
-# Once the source is set and one manual run has gone green, replace this block with the automatic
-# trigger below, which is what keeps the published page in step with the repository:
-#
-#   on:
-#     push:
-#       branches: [main]
-#       paths: ["site/**", "docs/gallery/**", ".github/workflows/pages.yml"]
-#     workflow_dispatch:
-#
+# Pages was enabled on 5 December 2026 (Settings -> Pages -> Source: GitHub Actions) and the first
+# deploy went green, so this now runs on its own. If `configure-pages` ever fails again with
+# "Get Pages site failed", that setting has been unset: no change to this file fixes it, and the
+# check that tells you is to dispatch this workflow and read the error -- curl cannot reach
+# github.io from a maintenance container, and the Pages REST API is refused by the proxy.
 on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/gallery/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
