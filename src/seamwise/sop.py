@@ -9,6 +9,7 @@ procedure text and executable steps cannot drift apart. The shipped pack is pinn
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
@@ -42,6 +43,9 @@ ACTIONS = frozenset(
     }
 )
 CONDITIONS = frozenset({"calibration_available", "override_requested"})
+# Steps point at other procedures in their prose ("continue with SOP-04"), not in a field, so
+# nothing structural held those references to the pack's own identifiers.
+_SOP_REF = re.compile(r"SOP-\d+")
 
 
 @dataclass(frozen=True)
@@ -97,6 +101,13 @@ def _validate(data: Mapping[str, Any]) -> None:
                     raise RulesetIntegrityError(f"{s['id']}.{st['n']}: unknown checkpoint role")
                 if st.get("checkpoint_if") and st["checkpoint_if"] not in CONDITIONS:
                     raise RulesetIntegrityError(f"{s['id']}.{st['n']}: unknown checkpoint condition")
+                for field in ("text", "decision"):
+                    for prose in (st.get(field) or {}).values():
+                        for ref in _SOP_REF.findall(prose):
+                            if ref not in set(ids):
+                                raise RulesetIntegrityError(
+                                    f"{s['id']}.{st['n']}: {field} refers to {ref}, which this pack does not define"
+                                )
     except (AttributeError, KeyError, TypeError) as exc:
         # `AttributeError` because `s["raci"].items()` needs a mapping: a RACI block parsed as a
         # list, a string or null has no `.items`, and that escaped the two classes caught here.
