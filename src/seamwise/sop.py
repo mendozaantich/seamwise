@@ -92,7 +92,9 @@ def _validate(data: Mapping[str, Any]) -> None:
                     raise RulesetIntegrityError(f"{s['id']}.{st['n']}: unknown checkpoint role")
                 if st.get("checkpoint_if") and st["checkpoint_if"] not in CONDITIONS:
                     raise RulesetIntegrityError(f"{s['id']}.{st['n']}: unknown checkpoint condition")
-    except (KeyError, TypeError) as exc:
+    except (AttributeError, KeyError, TypeError) as exc:
+        # `AttributeError` because `s["raci"].items()` needs a mapping: a RACI block parsed as a
+        # list, a string or null has no `.items`, and that escaped the two classes caught here.
         raise RulesetIntegrityError(f"malformed SOP pack: {exc}") from exc
 
 
