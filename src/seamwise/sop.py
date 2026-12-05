@@ -56,13 +56,18 @@ class SopPack:
         return sops
 
     def get(self, sop_id: str) -> Mapping[str, Any]:
+        if not isinstance(sop_id, str):  # `sop_id.upper()` is the first thing this reads
+            raise ValidationError(f"SOP id must be a string, got {type(sop_id).__name__}")
         for s in self.sops:
             if s["id"] == sop_id.upper():
                 return s
         raise ValidationError(f"unknown SOP {sop_id!r}; use one of {', '.join(s['id'] for s in self.sops)}")
 
     def role(self, key: str, lang: str) -> str:
-        label: str = self.data["roles"][key][lang]
+        try:
+            label: str = self.data["roles"][key][lang]
+        except (KeyError, TypeError) as exc:
+            raise ValidationError(f"unknown role {key!r} or language {lang!r}") from exc
         return label
 
 

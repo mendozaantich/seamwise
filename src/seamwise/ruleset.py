@@ -23,7 +23,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from .errors import RulesetIntegrityError
+from .errors import RulesetIntegrityError, ValidationError
 from .model import Archetype, Measure
 
 # The id and file name date from the project's first name and are pinned by SHA-256: renaming them
@@ -95,11 +95,19 @@ class Ruleset:
 
     # ---- accessors -------------------------------------------------------------------------
     def boundaries(self, measure: Measure, archetype: Archetype) -> tuple[float, ...]:
-        table: tuple[float, ...] = self.data["archetype_tables"][_TABLE_KEYS[measure]][archetype.value]
+        try:
+            table: tuple[float, ...] = self.data["archetype_tables"][_TABLE_KEYS[measure]][archetype.value]
+        except (AttributeError, KeyError, TypeError) as exc:
+            raise ValidationError(f"no boundary table for measure {measure!r} and archetype {archetype!r}") from exc
         return table
 
     def section(self, name: str) -> Mapping[str, Any]:
-        section: Mapping[str, Any] = self.data[name]
+        try:
+            section: Mapping[str, Any] = self.data[name]
+        except (KeyError, TypeError) as exc:
+            raise ValidationError(
+                f"unknown rule set section {name!r}; this rule set defines {', '.join(sorted(self.data))}"
+            ) from exc
         return section
 
     # ---- construction ----------------------------------------------------------------------
