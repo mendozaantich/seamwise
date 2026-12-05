@@ -165,7 +165,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   frames, so what recurses is everything that walks the parsed structure, and both walkers here were
   unguarded — the canonical serialization that feeds the hash, and `_freeze` building the immutable copy.
   A valid rule set with 2000 levels inside any section the validator does not inspect raised
-  `RecursionError`.
+  `RecursionError`. Where that happens depends on the runtime, which is why the file read is now
+  guarded too: CPython 3.12 and later parse 3000 levels and fail while walking the result, while
+  3.10 and 3.11 raise inside the parser at about 1000. CI runs all four, and the caller is owed the
+  same answer on each.
 - **The SOP pack's prose references are held to the identifiers the pack defines.** Steps point at other
   procedures in their bilingual text — "continue with SOP-04" — and not in a field, so a renumbered or
   removed procedure would leave a step pointing at nothing in both languages with every structural check
