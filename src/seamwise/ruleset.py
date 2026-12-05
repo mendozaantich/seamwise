@@ -112,14 +112,23 @@ class Ruleset:
         return cls.from_mapping(data)
 
 
+def _object(value: Any, where: str) -> Mapping[str, Any]:
+    """A section that is not an object is not a section: say so instead of indexing it."""
+    if not isinstance(value, Mapping):
+        raise RulesetIntegrityError(f"{where} must be an object, got {type(value).__name__}")
+    return value
+
+
 def _validate(data: Mapping[str, Any]) -> None:
+    _object(data, "rule set")
     missing = [k for k in _REQUIRED if k not in data]
     if missing:
         raise RulesetIntegrityError(f"rule set missing sections: {missing}")
     if data["boundary_convention"] != "lower-inclusive":
         raise RulesetIntegrityError("only the lower-inclusive boundary convention (v1.1) is supported")
+    tables = _object(data["archetype_tables"], "archetype_tables")
     for key in _TABLE_KEYS.values():
-        table = data["archetype_tables"].get(key, {})
+        table = _object(tables.get(key, {}), f"archetype_tables.{key}")
         for arch in Archetype:
             bounds = table.get(arch.value)
             if (
@@ -130,10 +139,17 @@ def _validate(data: Mapping[str, Any]) -> None:
                 or any(a >= b for a, b in itertools.pairwise(bounds))
             ):
                 raise RulesetIntegrityError(f"{key}.{arch.value}: need 4 strictly increasing non-negative bounds")
-    z = data["calibration"]["robust_z_boundaries"]
+    calibration = _object(data["calibration"], "calibration")
+    if "robust_z_boundaries" not in calibration:
+        raise RulesetIntegrityError("calibration.robust_z_boundaries is missing")
+    z = calibration["robust_z_boundaries"]
     if len(z) != 4 or any(a >= b for a, b in itertools.pairwise(z)):
         raise RulesetIntegrityError("calibration.robust_z_boundaries must be 4 increasing values")
-    if sorted(data["response_tiers"]) != ["1", "2", "3", "4", "5"]:
+    # An object, not just something `sorted` happens to order: `sorted("12345")` is
+    # `["1", "2", "3", "4", "5"]`, so the string "12345" passed this check and was stored as a
+    # rule set whose five response tiers are five characters.
+    tiers = _object(data["response_tiers"], "response_tiers")
+    if sorted(tiers) != ["1", "2", "3", "4", "5"]:
         raise RulesetIntegrityError("response_tiers must define tiers 1-5")
 
 
