@@ -7,7 +7,7 @@
    state the old one on a page offered as evidence of what the software does. The commands are in
    `docs/GALLERY.md`; `tests/test_gallery.py` fails until it is done, so CI will not let the step be
    skipped. Commit the result before tagging.
-3. Create a **signed** tag: `git tag -s v1.5.1 -m "seamwise 1.5.1 (framework v1.7)"` and push it.
+3. Create a **signed** tag: `git tag -s v<version> -m "seamwise <version> (framework v1.7)"` and push it.
 4. The `release` workflow builds the wheel and sdist, generates a CycloneDX SBOM, records SHA-256
    checksums and publishes signed build-provenance attestations with the GitHub release.
 5. Register each release that changes protected expression with the U.S. Copyright Office (computer
@@ -37,8 +37,8 @@ After publishing, open the Zenodo record and read it as a stranger would. If the
 
 ## Users: verifying a release before use
 ```bash
-gh attestation verify seamwise-1.5.1-py3-none-any.whl --owner mendozaantich
+gh attestation verify seamwise-<version>-py3-none-any.whl --owner mendozaantich
 sha256sum -c SHA256SUMS
-pip install seamwise-1.5.1-py3-none-any.whl
+pip install seamwise-<version>-py3-none-any.whl
 seamwise ruleset --require-canonical      # exit 0 only for the author's unmodified rule set
 ```

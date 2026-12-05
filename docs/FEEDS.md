@@ -31,5 +31,10 @@ the governance and security officer. Any discrepancy moves it one step down at o
 ## Commands
 ```bash
 seamwise feed demo                                   # the three modes on the running case (synthetic data)
-seamwise feed check --contract contract.json file.csv  # validate a file; exit 4 if rows were quarantined
+seamwise feed check --contract examples/data-contract.json examples/feed.csv  # validate a file; exit 4 if rows were quarantined
 ```
+
+`examples/data-contract.json` and `examples/feed.csv` are a working pair to start from. A contract's
+`fields` must declare **`observed_on` (date)** and **`value` (number)**, whatever else it carries: the
+schema states it in the description of `fields` and the loader enforces it, but JSON Schema validation
+alone will not catch its absence, so it is worth knowing before writing one.

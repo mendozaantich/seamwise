@@ -158,6 +158,28 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Fixed
 
+- **Every command the documentation offers was executed in a clean environment, and the four that did
+  not work as written are fixed.** Of thirty-three runnable commands, twenty-nine ran exactly as
+  printed. The one real defect was `seamwise panel archive history/ && seamwise panel verify history/`
+  in `README.md`: it works once per directory and fails on every run after, because an archive refuses
+  to start a second chain over an existing one — correctly — but the `&&` then swallows the
+  verification, so the command that was supposed to check the chain never runs at all. It is two lines
+  now, as `docs/PANEL.md` already had it. The other three named input files no document showed how to
+  build: `examples/` now ships a sizing input, a data contract and a feed to match, each the shape its
+  schema in `schemas/` describes, and `tests/test_documentation.py` runs the documented commands
+  against them so an example that stopped working fails CI instead of waiting for a reader to find it.
+- **Instructions no longer pin a release version that goes stale the day after a release.** The
+  verification procedure in `RELEASING.md` — the part addressed to people who did *not* cut the
+  release — told them to verify and install `seamwise-1.5.1-py3-none-any.whl` when the current release
+  was 1.6.0, so following it literally meant attesting a file they did not have. The README's title
+  carried `v1.5.1` for the same reason. Both now use `<version>`, and the title carries none at all: a
+  title without a version cannot be wrong. A test fails on any wheel filename with a version in it, in
+  the files that instruct rather than record — `CHANGELOG.md` and `PROVENANCE.md` are excluded, since
+  saying which version did what is their whole purpose.
+- **`docs/FEEDS.md` states the two fields every data contract must declare.** `observed_on` and
+  `value` are required by the loader and named in the schema's description of `fields`, but JSON
+  Schema validation alone does not catch their absence — so a contract can validate and still be
+  refused, which is how the first example written for this audit failed.
 - **The README states up front that a language runtime is required.** A reader who has never installed
   Python had no way to tell, from a page that opens with commands, that the commands presuppose
   something the download does not contain — so a failure to run read as the software being broken. A

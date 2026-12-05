@@ -1,0 +1,13 @@
+{
+  "contract_id": "WORK-ORDERS-V1",
+  "catalyst": "work-order closure time",
+  "source": "maintenance management system",
+  "owner": "maintenance planning",
+  "layer": "micro",
+  "mode": "semiautomatic",
+  "channel": "locker",
+  "fields": [
+    { "name": "observed_on", "kind": "date", "required": true },
+    { "name": "value", "kind": "number", "unit": "hours", "required": true }
+  ]
+}

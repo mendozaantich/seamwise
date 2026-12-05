@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "problem_id": "CASE-A",
+  "archetype": "high_change",
+  "root_cause": "technical",
+  "time_hours": 48,
+  "cost_pct": 1.5,
+  "impact_pct": 10,
+  "additional_units": 2,
+  "external_parties": 0,
+  "enterprise_wide": false,
+  "reversibility_band": 2,
+  "escalation_test_met": true,
+  "authority_change_across_units": false,
+  "criticality": "none"
+}
