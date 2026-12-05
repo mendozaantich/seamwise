@@ -16,7 +16,7 @@ from importlib import resources
 from typing import Any
 
 from .errors import RulesetIntegrityError, ValidationError
-from .ruleset import digest
+from .ruleset import checked_digest
 
 PACK_FILE = "sop-pack-1.2.json"
 PACK_SHA256 = "c19dc5bf53ec61beffc96316ea010cae3c2f4cd6c410479ec495b3c8cbf4aff1"
@@ -100,7 +100,7 @@ def load_pack(data: Mapping[str, Any] | None = None) -> SopPack:
     if data is None:
         return canonical_pack()
     _validate(data)
-    sha = digest(data)
+    sha = checked_digest(data, "SOP pack")
     return SopPack(data, sha, sha == PACK_SHA256)
 
 
@@ -109,7 +109,7 @@ def canonical_pack() -> SopPack:
     raw = resources.files("seamwise.sops").joinpath(PACK_FILE).read_text(encoding="utf-8")
     data = json.loads(raw)
     _validate(data)
-    sha = digest(data)
+    sha = checked_digest(data, "SOP pack")
     if sha != PACK_SHA256:
         raise RulesetIntegrityError(f"SOP pack digest mismatch: expected {PACK_SHA256}, got {sha}")
     return SopPack(data, sha, True)

@@ -60,6 +60,24 @@ def digest(data: Any) -> str:
     return hashlib.sha256(canonical_json(data)).hexdigest()
 
 
+def checked_digest(data: Any, what: str = "rule set") -> str:
+    """`digest` at a trust boundary: a document that cannot be hashed is the document's fault.
+
+    `json.loads` accepts a lone surrogate escape, and the Python string it produces cannot be
+    encoded as UTF-8, so hashing a document that holds one raised `UnicodeEncodeError` — the
+    fourth site of that class after `save_history` (3 December) and `ai/assist.py` (4 December).
+    Deep nesting raises `RecursionError` here and not in the parser, because the accelerated
+    parser does not recurse through Python frames: what recurses is everything that walks the
+    structure afterwards, this hash among them.
+    """
+    try:
+        return digest(data)
+    except RecursionError as exc:
+        raise RulesetIntegrityError(f"{what} is nested too deeply to hash") from exc
+    except (TypeError, ValueError) as exc:
+        raise RulesetIntegrityError(f"{what} cannot be serialized for hashing: {exc}") from exc
+
+
 def _freeze(obj: Any) -> Any:
     if isinstance(obj, dict):
         return MappingProxyType({k: _freeze(v) for k, v in obj.items()})
@@ -88,7 +106,7 @@ class Ruleset:
     @classmethod
     def from_mapping(cls, data: Mapping[str, Any], *, expect_canonical: bool = False) -> Ruleset:
         _validate(data)
-        sha = digest(data)
+        sha = checked_digest(data)
         canonical = sha == CANONICAL_SHA256
         if expect_canonical and not canonical:
             raise RulesetIntegrityError(
@@ -98,7 +116,11 @@ class Ruleset:
         rid = str(data["ruleset_id"])
         if not canonical and rid == "wpc-1.1":
             rid = "wpc-1.1+modified"  # a modified copy may not present itself as canonical
-        return cls(rid, sha, canonical, _freeze(dict(data)))
+        try:
+            frozen = _freeze(dict(data))
+        except RecursionError as exc:  # `_freeze` walks the parsed structure, so it recurses
+            raise RulesetIntegrityError("rule set is nested too deeply to freeze") from exc
+        return cls(rid, sha, canonical, frozen)
 
     @classmethod
     def from_file(cls, path: str | Path) -> Ruleset:
