@@ -129,6 +129,55 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   archived releases. `PROVENANCE.md` also said "this release is 1.5.1"; it now describes the descent from
   the deposited 1.4.0 through 1.6.0, and records the Software Heritage identifiers of the release, whose
   directory id is the git tree hash and so can be reproduced from a checkout.
+- **A non-finite threshold is refused, because the ordering check could not see it.** The rule set
+  holds every numeric default of the framework, and its boundary tables were checked for type, sign
+  and strict order — but not for finiteness, and every comparison against NaN is False, so
+  `any(a >= b for a, b in pairwise(...))` never fired and a table holding NaN or Infinity passed as
+  "strictly increasing". It matters because the framework's output is bands: `band_from_boundaries`
+  bisects that table, bisection of a table that is not sorted returns a position nobody can account
+  for, and `[1, NaN, 3, 4]` bands a value of 2.5 as 3 where the honest table bands it as 2 — no
+  exception, no warning, and every reported number downstream of it. It is ADR 0013 in arithmetic: the
+  check read the value of the thing it was checking. `calibration.robust_z_boundaries` carried a
+  second, weaker copy of the same idea with no type check at all, so the string "abcd",
+  `[False, True, 2, 3]` and four alphabetically ordered strings were accepted as calibration
+  boundaries. Both go through one validator now, which requires four real, finite, non-boolean numbers
+  before it looks at their order.
+- **A rule set that is not an object, and sections that are not objects, are named as such.** `_validate`
+  read sections off whatever it was handed: a document parsed as a number, a boolean or null raised
+  `TypeError` from the membership test, `archetype_tables` parsed as a list or a string had no `.get`,
+  `calibration` parsed as a list could not be subscripted, and its `robust_z_boundaries` key was never
+  checked for presence, so its absence was a bare `KeyError` indistinguishable from this module losing a
+  key of its own. One of the nine was silent: `response_tiers` was checked with
+  `sorted(...) != ["1", ..., "5"]`, and `sorted("12345")` is exactly that list, so the string "12345"
+  was accepted in place of five tier definitions — a comparison that coerces is not a check.
+- **A file that is not UTF-8, or that holds a huge integer, is reported as a bad file.** `from_file`
+  caught `OSError` and `json.JSONDecodeError`, which is two of the five ways the file in front of it can
+  be wrong: a file in the machine's local encoding raised `UnicodeDecodeError`, an integer literal above
+  CPython's 4300-digit conversion limit a bare `ValueError` (the class of CVE-2020-10735, now seen at a
+  third boundary), and a path with a NUL byte a `ValueError` from `Path`. `canonical()` had the same
+  asymmetry one level up: a digest mismatch on the packaged rule set was a typed integrity failure while
+  a corrupted packaged file came out as the parser's error.
+- **A rule set or SOP pack that cannot be hashed is refused instead of raising the codec's error.**
+  `json.loads` accepts a lone surrogate escape and the string it yields cannot be encoded as UTF-8, so
+  hashing a document holding one — in a value or in a key — died with `UnicodeEncodeError`; a value that
+  does not serialize at all came out as the encoder's `TypeError`. Deep nesting is the third way, and it
+  is worth being exact about where it lives: the accelerated parser does not recurse through Python
+  frames, so what recurses is everything that walks the parsed structure, and both walkers here were
+  unguarded — the canonical serialization that feeds the hash, and `_freeze` building the immutable copy.
+  A valid rule set with 2000 levels inside any section the validator does not inspect raised
+  `RecursionError`.
+- **The SOP pack's prose references are held to the identifiers the pack defines.** Steps point at other
+  procedures in their bilingual text — "continue with SOP-04" — and not in a field, so a renumbered or
+  removed procedure would leave a step pointing at nothing in both languages with every structural check
+  still green, in the one file whose stated purpose is that procedure text and executable steps cannot
+  drift apart. A declaration nobody reads is not a control. Separately, a RACI block parsed as a list, a
+  string or null raised `AttributeError` straight through the validator's guard, which caught only
+  `KeyError` and `TypeError`.
+- **The four public accessors of the rule set and the pack judge their arguments.** `Ruleset.section`,
+  `Ruleset.boundaries`, `SopPack.get` (and so `render_markdown`) and `SopPack.role` indexed the loaded
+  document with whatever they were given, so a caller's mistake was reported as this module having lost
+  something of its own: `KeyError`, or `AttributeError: 'NoneType' object has no attribute 'upper'`. A
+  boundary somebody can reach is a boundary that judges its own input.
 
 ### Added
 
