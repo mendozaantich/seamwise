@@ -101,9 +101,13 @@ class Ruleset:
 
     @classmethod
     def from_file(cls, path: str | Path) -> Ruleset:
+        # `ValueError` rather than `json.JSONDecodeError`: a file that is not UTF-8 raises
+        # `UnicodeDecodeError`, an integer literal above CPython's 4300-digit conversion limit
+        # raises a bare `ValueError`, and a path containing a NUL byte raises one too. All three
+        # are ways a file can be wrong, and all three escaped as the decoder's or the OS's error.
         try:
             data = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RulesetIntegrityError(f"cannot read rule set {path}: {exc}") from exc
         return cls.from_mapping(data)
 
@@ -136,5 +140,11 @@ def _validate(data: Mapping[str, Any]) -> None:
 @lru_cache(maxsize=1)
 def canonical() -> Ruleset:
     """The author's canonical rule set, verified against its pinned digest on every process start."""
-    raw = resources.files("seamwise.rulesets").joinpath(CANONICAL_FILE).read_text(encoding="utf-8")
-    return Ruleset.from_mapping(json.loads(raw), expect_canonical=True)
+    # A corrupted packaged file is reported as an integrity failure like a digest mismatch is:
+    # unguarded, the two halves of the same question answered with different kinds of error.
+    try:
+        raw = resources.files("seamwise.rulesets").joinpath(CANONICAL_FILE).read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError) as exc:
+        raise RulesetIntegrityError(f"the packaged canonical rule set cannot be read: {exc}") from exc
+    return Ruleset.from_mapping(data, expect_canonical=True)
