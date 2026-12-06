@@ -29,9 +29,7 @@ The file published there is the one fingerprinted above, byte for byte: the same
 the U.S. Copyright Office (section 2), so one digest covers both, and the record states it beside the
 file. Download it and run `sha256sum` on it — that is the check this section exists for.
 
-The Spanish edition is not yet posted anywhere. Neither edition is on a preprint server: an English
-edition was submitted to SSRN and was not accepted for posting, so nothing was ever published there. A
-submission identifier is not a publication, and this file no longer cites one.
+The Spanish edition is not yet posted anywhere, and neither edition is on a preprint server.
 
 ## 2. Copyright deposits
 
