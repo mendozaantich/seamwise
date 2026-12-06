@@ -72,6 +72,14 @@ def _read_index(index: Path) -> list[dict[str, Any]]:
                 raise ValidationError(f"index line {n}: {name} is missing or not a string")
         if not isinstance(entry.get("state"), dict):
             raise ValidationError(f"index line {n}: state is missing or not an object")
+        name = entry["svg"]
+        if "\x00" in name or not name or name != Path(name).name:
+            # The name is joined onto `<root>/svg` and read, so an absolute path or a `..`
+            # segment made the verifier read a file somewhere else on the machine and answer
+            # about that file instead. A verifier may only read inside the archive it was handed:
+            # otherwise its answer is about something the caller never named, and the size of
+            # what gets read into memory is chosen by whoever wrote the index.
+            raise ValidationError(f"index line {n}: drawing name {name!r} is not a plain file name")
         out.append(entry)
     return out
 
