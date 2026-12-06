@@ -148,6 +148,11 @@ def _band(v: Any) -> bool:
 
 
 def _accurate(r: Mapping[str, Any]) -> bool:
+    # The record id is checked here and not only by `completeness`, because `not in (None, "")`
+    # is an equality test: an id that parsed as an empty array or an empty object passed it and
+    # counted as present. A record whose identifier is a container has no identifier.
+    if not isinstance(r.get("record"), str) or not r["record"]:
+        return False
     if r.get("layer") not in LAYER_HOURS or not _band(r.get("effective_band")):
         return False
     if _date(r.get("opened")) is None or _date(r.get("last_observation")) is None:
@@ -183,7 +188,13 @@ def data_quality(
         status = "info" if lim is None else ("ok" if total and v >= lim else "below_threshold")
         out.append(Finding("data_quality", check, status, v, total, wilson(k, total), detail, role))
 
-    ids = [r.get("record") for r in records]
+    # Only ids that can be compared take part in the duplicate count: `set(ids)` raised
+    # `TypeError: unhashable type` on a record whose id parsed as an array or an object, from
+    # inside the one number in this report that counts duplicates -- a report whose whole purpose
+    # is to surface records exactly like that one. Such an id is reported by `accuracy` instead,
+    # and claiming two of them are duplicates of each other would need a canonical form the
+    # framework does not define.
+    ids = [r.get("record") for r in records if not isinstance(r.get("record"), (list, dict, set))]
     dup = len(ids) - len(set(ids))
     share(
         "completeness",
