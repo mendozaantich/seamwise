@@ -124,10 +124,19 @@ def verify(root: str | Path) -> tuple[bool, int, str]:
     so a verifier that throws cannot be called on the input it exists to judge -- and the
     traceback is itself something to hand whoever sent the files.
     """
-    arch = PanelArchive(Path(root))
+    root = Path(root)
+    index = root / "panels.jsonl"
+    if not index.is_file():
+        # Reported, not passed, and nothing is created on the way. `PanelArchive` makes
+        # `<root>/svg` when it is constructed, so reading the archive through the writer meant
+        # that verifying a path with a typo in it created that directory and then answered
+        # "ok, 0 snapshots" -- a verifier manufacturing the thing it verifies and then passing
+        # it. An archive that is not there is not an intact archive, and `selfaudit` turns this
+        # answer into a finding somebody reads as "panel archive hash chain: ok".
+        return False, 0, f"no panel index at {index}"
     prev = GENESIS
     try:
-        entries = arch.entries()
+        entries = _read_index(index)
     except ValidationError as exc:
         return False, 0, str(exc)
     for i, e in enumerate(entries, start=1):
@@ -141,7 +150,7 @@ def verify(root: str | Path) -> tuple[bool, int, str]:
         if e["prev"] != prev or e["state"].get("prev_digest") != prev:
             return False, i, f"snapshot {i}: chain broken"
         try:
-            drawing = (arch.root / "svg" / e["svg"]).read_text(encoding="utf-8")
+            drawing = (root / "svg" / e["svg"]).read_text(encoding="utf-8")
         except (OSError, ValueError):
             # A drawing that is absent, unreadable or not UTF-8 is the same answer: this snapshot
             # cannot be shown to be the one that was issued.
