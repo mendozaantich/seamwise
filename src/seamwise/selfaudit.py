@@ -311,10 +311,27 @@ def synthetic_history(n_closed: int = 12, n_open: int = 4, today: date = date(20
 
 
 def load_history(path: str | Path) -> list[dict[str, Any]]:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(data, list):
-        from .errors import ValidationError
+    """Read a history file: a JSON array of records.
 
+    The file is whatever the person running the audit points at -- an export from a CMMS, a
+    spreadsheet saved as JSON, another organization's extract -- so every way it can be wrong is
+    answered by naming the file. `ValueError` rather than `json.JSONDecodeError`: a file saved in
+    the machine's local encoding raises `UnicodeDecodeError`, an integer literal above CPython's
+    4300-digit conversion limit raises a bare `ValueError`, and a path holding a NUL byte raises
+    one from `Path` itself.
+    """
+    from .errors import ValidationError
+
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValidationError(f"cannot read history {path}: {exc}") from exc
+    except RecursionError as exc:
+        # Version-dependent, so not something a caller can be asked to know: 3.12 and later parse
+        # 3000 levels without recursing through Python frames and the file is refused below by its
+        # shape instead, 3.10 and 3.11 raise here at about 1000. CI runs all four.
+        raise ValidationError(f"history {path} is nested too deeply to read") from exc
+    if not isinstance(data, list):
         raise ValidationError("history must be a JSON array of records")
     return data
 
