@@ -374,3 +374,113 @@ def test_the_sanitizer_bounds_what_an_extension_can_return(name, fragment, expec
 def test_the_sanitizer_still_accepts_an_ordinary_fragment():
     out = sanitize('<g><rect x="1" y="2" width="10" height="5"/><text x="3" y="4">ok</text></g>')
     assert "<rect" in out and "<text" in out and "xmlns" not in out
+
+
+# --------------------------------------------------------------------------- the archive boundary
+# `verify` runs on an archive somebody else holds, so it answers and never raises on the input it
+# exists to judge. Every malformation below used to come out as an untyped exception, an out-of-
+# archive read, or -- worse -- as "ok".
+
+
+def _archive(root, n=3):
+    arch = PanelArchive(root)
+    for st in running_case_states("en")[:n]:
+        arch.append(st)
+    return arch
+
+
+def _rewrite(arch, line_no, mutate):
+    """Replace one index line with `mutate` applied to the parsed entry."""
+    lines = arch.index.read_text(encoding="utf-8").splitlines()
+    entry = json.loads(lines[line_no])
+    mutate(entry)
+    lines[line_no] = json.dumps(entry, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    arch.index.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _nested_line(levels: int) -> str:
+    """Built as text: with `json.dumps` the preparation itself recurses on 3.10 and 3.11."""
+    return "[" * levels + "1" + "]" * levels
+
+
+def test_verify_reports_an_archive_that_is_not_there_and_creates_nothing(tmp_path):
+    """It read the index through `PanelArchive`, whose constructor makes `<root>/svg`, so a path
+    with a typo in it was created and then passed as an intact chain."""
+    ok, n, msg = verify(tmp_path / "typo")
+    assert (ok, n) == (False, 0) and "no panel index" in msg
+    assert list(tmp_path.iterdir()) == []
+    as_file = tmp_path / "not-a-dir"
+    as_file.write_text("x", encoding="utf-8")
+    assert verify(as_file)[0] is False
+
+
+@pytest.mark.parametrize("line", ["7", '"x"', "null", "[]", "true", "{}{}", _nested_line(2000), "[" + "1" * 5000 + "]"])
+def test_a_line_that_is_not_a_snapshot_is_answered(tmp_path, line):
+    arch = _archive(tmp_path / "a")
+    lines = arch.index.read_text(encoding="utf-8").splitlines()
+    arch.index.write_text("\n".join([lines[0], line, lines[2]]) + "\n", encoding="utf-8")
+    assert verify(tmp_path / "a")[0] is False
+    with pytest.raises(ValidationError):
+        arch.entries()
+
+
+@pytest.mark.parametrize("missing", ["digest", "state", "prev", "svg", "svg_sha256"])
+def test_an_entry_missing_a_field_this_module_reads_is_answered(tmp_path, missing):
+    arch = _archive(tmp_path / "a")
+    _rewrite(arch, 1, lambda e: e.pop(missing))
+    ok, _i, msg = verify(tmp_path / "a")
+    assert ok is False and missing in msg
+
+
+@pytest.mark.parametrize("value", [7, None, ["a"], {"a": 1}, True])
+def test_a_drawing_name_that_is_not_a_string_is_answered(tmp_path, value):
+    arch = _archive(tmp_path / "a")
+    _rewrite(arch, 1, lambda e: e.__setitem__("svg", value))
+    assert verify(tmp_path / "a")[0] is False
+
+
+@pytest.mark.parametrize(
+    "name", ["/etc/hostname", "../../../../etc/hostname", "svg/x.svg", "", ".", "..", "a\x00b.svg"]
+)
+def test_the_verifier_only_reads_inside_the_archive(tmp_path, name):
+    """A name joined onto `<root>/svg` with no check made `verify` hash a file elsewhere on the
+    machine and answer about that file instead."""
+    arch = _archive(tmp_path / "a")
+    _rewrite(arch, 1, lambda e: e.__setitem__("svg", name))
+    ok, _, msg = verify(tmp_path / "a")
+    assert ok is False and "plain file name" in msg
+
+
+def test_an_unreadable_index_or_drawing_is_answered(tmp_path):
+    arch = _archive(tmp_path / "a")
+    drawing = sorted((tmp_path / "a" / "svg").iterdir())[0]
+    drawing.write_bytes(b"<svg>\xff\xfe</svg>")  # not UTF-8
+    assert verify(tmp_path / "a")[0] is False
+    arch.index.write_bytes(b'{"seq":1,"svg":"Jos\xe9"}\n')  # index not UTF-8
+    assert verify(tmp_path / "a")[0] is False
+    arch.index.write_bytes(b"\xef\xbb\xbf" + b'{"seq":1}\n')  # BOM
+    assert verify(tmp_path / "a")[0] is False
+
+
+def test_appending_onto_a_corrupted_index_is_refused_by_name(tmp_path):
+    """`append` and `last_digest` read the index through the same place, so a corrupted last line
+    was a `TypeError` from subscripting whatever it parsed to."""
+    arch = _archive(tmp_path / "a")
+    lines = arch.index.read_text(encoding="utf-8").splitlines()
+    arch.index.write_text("\n".join([*lines[:2], "7"]) + "\n", encoding="utf-8")
+    with pytest.raises(ValidationError):
+        arch.last_digest()
+    with pytest.raises(ValidationError):
+        arch.append(running_case_states("en")[3])
+
+
+def test_a_blank_line_is_tolerated_but_a_blanked_snapshot_is_not(tmp_path):
+    """Skipping a blank line cannot hide a removed snapshot: the next entry's `prev` no longer
+    matches. Measured here rather than asserted in a comment."""
+    arch = _archive(tmp_path / "a")
+    lines = arch.index.read_text(encoding="utf-8").splitlines()
+    arch.index.write_text("\n".join([lines[0], "", lines[1], lines[2]]) + "\n", encoding="utf-8")
+    assert verify(tmp_path / "a") == (True, 3, verify(tmp_path / "a")[2])
+    assert verify(tmp_path / "a")[0] is True
+    arch.index.write_text("\n".join([lines[0], "", lines[2]]) + "\n", encoding="utf-8")
+    assert verify(tmp_path / "a") == (False, 2, "snapshot 2: chain broken")

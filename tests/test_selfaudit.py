@@ -12,11 +12,13 @@ import pytest
 
 from seamwise.audit import AuditLog
 from seamwise.cli import main
+from seamwise.errors import ValidationError
 from seamwise.selfaudit import (
     MIN_SAMPLE,
     calibration,
     data_quality,
     integrity,
+    load_history,
     run,
     synthetic_history,
     wilson,
@@ -148,3 +150,75 @@ def test_history_schema_is_a_subset_of_table_9_1():
     props = schema["properties"].get("records", {}).get("items", {}).get("properties") or schema["properties"]
     assert set(props) <= set(table_9_1), set(props) - set(table_9_1)
     assert "Table 9.1" in schema["description"]
+
+
+# --------------------------------------------------------------------------- the history boundary
+# `load_history` is where the audited data enters: a file whoever runs the audit points at. Every
+# way it can be wrong has to be refused by name, because the caller cannot otherwise tell a broken
+# file from a broken module -- and the answer is a report somebody has to act on.
+
+
+def _nested(levels: int) -> str:
+    """A deeply nested document built as text, not with `json.dumps`.
+
+    Built with the encoder, the preparation itself raises `RecursionError` on 3.10 and 3.11, so the
+    test would fail before reaching the boundary it exists to exercise.
+    """
+    return "[" * levels + "1" + "]" * levels
+
+
+@pytest.mark.parametrize(
+    ("label", "raw"),
+    [
+        ("broken json", '[{"record":'),
+        ("bom then array", "\ufeff[]"),
+        ("integer literal above the conversion limit", "[" + "1" * 5000 + "]"),
+        ("nested too deeply", _nested(2000)),
+        ("top level is an object", "{}"),
+        ("top level is a string", '"x"'),
+        ("top level is a number", "7"),
+        ("top level is null", "null"),
+        ("top level is a boolean", "true"),
+        ("array of numbers", "[1, 2, 3]"),
+        ("array of strings", '["a"]'),
+        ("array of nulls", "[null]"),
+        ("array of arrays", "[[1]]"),
+        ("array of booleans", "[true]"),
+    ],
+)
+def test_malformed_history_is_refused_by_name(tmp_path, label, raw) -> None:
+    path = tmp_path / "h.json"
+    path.write_text(raw, encoding="utf-8")
+    with pytest.raises(ValidationError):
+        load_history(path)
+
+
+def test_unreadable_history_file_is_refused_by_name(tmp_path) -> None:
+    with pytest.raises(ValidationError):
+        load_history(tmp_path / "absent.json")  # OSError
+    with pytest.raises(ValidationError):
+        load_history(tmp_path)  # a directory: IsADirectoryError
+    with pytest.raises(ValidationError):
+        load_history(str(tmp_path / "a\x00b.json"))  # ValueError out of Path itself
+    latin1 = tmp_path / "latin1.json"
+    latin1.write_bytes(b'[{"record":"Jos\xe9"}]')
+    with pytest.raises(ValidationError):
+        load_history(latin1)  # UnicodeDecodeError
+
+
+def test_a_valid_history_still_loads(tmp_path) -> None:
+    path = tmp_path / "h.json"
+    path.write_text(json.dumps(synthetic_history()), encoding="utf-8")
+    assert load_history(path) == synthetic_history()
+    empty = tmp_path / "e.json"
+    empty.write_text("[]", encoding="utf-8")
+    assert load_history(empty) == []
+
+
+@pytest.mark.parametrize("bad_id", [[], {}, [1, 2], {"a": 1}, "", 7, None, True])
+def test_a_record_id_that_is_not_a_string_does_not_break_the_report(bad_id) -> None:
+    """The duplicate count used `set(ids)`, so an unhashable id raised `TypeError` from inside
+    the one report whose purpose is to surface records like that one."""
+    findings = data_quality([{"record": bad_id}], TODAY)
+    assert {f.check for f in findings} >= {"completeness", "accuracy", "consistency"}
+    assert next(f for f in findings if f.check == "accuracy").value == 0.0
