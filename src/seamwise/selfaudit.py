@@ -333,6 +333,13 @@ def load_history(path: str | Path) -> list[dict[str, Any]]:
         raise ValidationError(f"history {path} is nested too deeply to read") from exc
     if not isinstance(data, list):
         raise ValidationError("history must be a JSON array of records")
+    for i, rec in enumerate(data, start=1):
+        # The array's shape was checked and its contents never were, so a JSON array of anything
+        # at all was returned as a list of records. The failure then surfaced from inside the
+        # report -- `AttributeError` from `r.get(...)` on a number, a string, null or a nested
+        # array -- naming neither the file nor the record.
+        if not isinstance(rec, dict):
+            raise ValidationError(f"history {path}: record {i} is {type(rec).__name__}, not an object")
     return data
 
 
