@@ -34,6 +34,48 @@ def _sha(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()
 
 
+def _read_index(index: Path) -> list[dict[str, Any]]:
+    """Every snapshot in the index, judged line by line.
+
+    This is the one place the index is read, and it is a JSONL file that whoever holds the archive
+    can rewrite. A line that will not parse, parses to something that is not an object, or lacks a
+    field this module reads is a `ValidationError` naming the line -- not a `KeyError`,
+    `TypeError`, `UnicodeDecodeError` or `RecursionError`, none of which a caller can tell apart
+    from a bug in this code.
+    """
+    if not index.is_file():
+        return []
+    try:
+        raw = index.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        raise ValidationError(f"cannot read index {index}: {exc}") from exc
+    out: list[dict[str, Any]] = []
+    for n, line in enumerate(raw.splitlines(), start=1):
+        if not line.strip():
+            # A blank line holds no snapshot, and skipping it cannot hide a removed one: the next
+            # entry's `prev` would no longer match, which `verify` reports as a broken chain.
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError as exc:
+            # `ValueError`, not `json.JSONDecodeError`: an integer literal above CPython's
+            # 4300-digit conversion limit raises a bare one.
+            raise ValidationError(f"index line {n} will not parse: {exc}") from exc
+        except RecursionError as exc:
+            # 3.10 and 3.11 raise inside the parser at about 1000 levels; 3.12 and later parse
+            # 3000, and the line is then refused below by its shape.
+            raise ValidationError(f"index line {n} is nested too deeply to read") from exc
+        if not isinstance(entry, dict):
+            raise ValidationError(f"index line {n} is {type(entry).__name__}, not a snapshot object")
+        for name in ("digest", "prev", "svg", "svg_sha256"):
+            if not isinstance(entry.get(name), str):
+                raise ValidationError(f"index line {n}: {name} is missing or not a string")
+        if not isinstance(entry.get("state"), dict):
+            raise ValidationError(f"index line {n}: state is missing or not an object")
+        out.append(entry)
+    return out
+
+
 @dataclass
 class PanelArchive:
     root: Path
@@ -44,9 +86,8 @@ class PanelArchive:
         self.index = self.root / "panels.jsonl"
 
     def entries(self) -> list[dict[str, Any]]:
-        if not self.index.exists():
-            return []
-        return [json.loads(x) for x in self.index.read_text(encoding="utf-8").splitlines() if x.strip()]
+        """Every snapshot in the index. `ValidationError` if the index cannot be read as one."""
+        return _read_index(self.index)
 
     def last_digest(self) -> str:
         e = self.entries()
@@ -77,20 +118,35 @@ class PanelArchive:
 
 
 def verify(root: str | Path) -> tuple[bool, int, str]:
-    """(ok, snapshots checked, message). Checks data digests, the chain and the stored drawings."""
+    """(ok, snapshots checked, message). Checks data digests, the chain and the stored drawings.
+
+    Answers; it does not raise on the archive it is judging. These are files somebody else holds,
+    so a verifier that throws cannot be called on the input it exists to judge -- and the
+    traceback is itself something to hand whoever sent the files.
+    """
     arch = PanelArchive(Path(root))
     prev = GENESIS
     try:
         entries = arch.entries()
-    except json.JSONDecodeError:
-        return False, 0, "unreadable index line"
+    except ValidationError as exc:
+        return False, 0, str(exc)
     for i, e in enumerate(entries, start=1):
-        if _sha(_canon(e["state"])) != e["digest"]:
+        try:
+            mismatch = _sha(_canon(e["state"])) != e["digest"]
+        except RecursionError:
+            # The parser accepted the line on this runtime, so the recursion lands here instead.
+            return False, i, f"snapshot {i}: state is nested too deeply to hash"
+        if mismatch:
             return False, i, f"snapshot {i}: data does not match its digest"
         if e["prev"] != prev or e["state"].get("prev_digest") != prev:
             return False, i, f"snapshot {i}: chain broken"
-        svg_path = arch.root / "svg" / e["svg"]
-        if not svg_path.exists() or _sha(svg_path.read_text(encoding="utf-8")) != e["svg_sha256"]:
+        try:
+            drawing = (arch.root / "svg" / e["svg"]).read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            # A drawing that is absent, unreadable or not UTF-8 is the same answer: this snapshot
+            # cannot be shown to be the one that was issued.
+            return False, i, f"snapshot {i}: drawing missing or altered"
+        if _sha(drawing) != e["svg_sha256"]:
             return False, i, f"snapshot {i}: drawing missing or altered"
         prev = e["digest"]
     return True, len(entries), f"ok · last digest {prev}"
