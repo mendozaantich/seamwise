@@ -73,7 +73,10 @@ def _read_index(index: Path) -> list[dict[str, Any]]:
         if not isinstance(entry.get("state"), dict):
             raise ValidationError(f"index line {n}: state is missing or not an object")
         name = entry["svg"]
-        if "\x00" in name or not name or name != Path(name).name:
+        # `Path("..").name` is `".."`, not `""`, so a lone `..` passes the comparison below and has
+        # to be named: it resolves to the archive root, a directory. `.` and the empty name resolve
+        # to the `svg` directory itself.
+        if "\x00" in name or name in ("", ".", "..") or name != Path(name).name:
             # The name is joined onto `<root>/svg` and read, so an absolute path or a `..`
             # segment made the verifier read a file somewhere else on the machine and answer
             # about that file instead. A verifier may only read inside the archive it was handed:
