@@ -181,6 +181,44 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   document with whatever they were given, so a caller's mistake was reported as this module having lost
   something of its own: `KeyError`, or `AttributeError: 'NoneType' object has no attribute 'upper'`. A
   boundary somebody can reach is a boundary that judges its own input.
+- **The panel verifier answers a malformed archive instead of throwing, and no longer creates the
+  archive it is asked to verify.** `panel.archive.verify` exists to be run on files somebody else
+  holds: a printed sheet carries its digest, and whoever receives it runs this to prove the sheet, the
+  data behind it and the chain of earlier sheets have not been altered. It caught
+  `json.JSONDecodeError` and nothing else, so of fifty-seven malformations driven through the two
+  JSONL boundaries, thirty-four came back as an untyped exception and eight were accepted in silence.
+  A verifier that throws cannot be called on the input it exists to judge, the same class as the
+  `verify_view` finding above. An index saved in the machine's local encoding raised
+  `UnicodeDecodeError`; an integer literal above CPython's 4300-digit limit raised a bare `ValueError`
+  that `JSONDecodeError` does not cover; a deeply nested line raised `RecursionError` from inside the
+  parser on 3.10 and 3.11 and from the canonical serializer on 3.12 and later; a line parsing to a
+  number, a string, null, an array or a boolean raised `TypeError`; and an entry missing any of the
+  five fields this module reads raised a bare `KeyError`, which cannot be told apart from this package
+  having lost a field of its own. `last_digest` and `append` read the index through the same place, so
+  appending onto a corrupted archive is now refused by name too. Worst of the eight silent cases:
+  `verify` read the index through `PanelArchive`, whose constructor creates `<root>/svg` because it is
+  the writer, so verifying a path with a typo in it created that directory and then answered
+  `(True, 0, "ok")` — the verifier manufactured the thing it verifies and passed it, and
+  `selfaudit.integrity` turns that answer into the finding "panel archive hash chain: ok", which is
+  read as evidence. That is ADR 0013 in the one place where the reader and the writer were the same
+  object. Finally, each entry names its drawing and that name was joined onto `<root>/svg` and read
+  unjudged, so an entry naming an absolute path or a `..` segment made the verifier hash a file
+  elsewhere on the machine and answer about that file instead; a plain file name is now required, and
+  `Path("..").name` being `".."` rather than `""` is named explicitly because it slips past the
+  comparison.
+- **A malformed history file is refused by name, and an array of anything is no longer accepted as an
+  array of records.** `selfaudit.load_history` is where the audited data enters — an export from a
+  CMMS, a spreadsheet saved as JSON, another organization's extract — and it wrapped nothing, so a
+  missing file and a path that is a directory came back as `OSError`, broken JSON as
+  `JSONDecodeError`, a file in the machine's local encoding as `UnicodeDecodeError`, a 4300-digit
+  integer literal and a path holding a NUL byte as a bare `ValueError`, and a deeply nested file as
+  `RecursionError`. It also checked the top-level shape and never what the array held, so a JSON array
+  of numbers, strings, nulls or nested arrays was returned from a function annotated
+  `list[dict[str, Any]]` with nothing raised — and the failure then surfaced as `AttributeError` from
+  inside `data_quality`, in the middle of building the report, naming neither the file nor the record.
+  The two guards together make the matrix answer uniformly: the same nested file is a parse error on
+  3.10 and 3.11 and a shape error on 3.12 and later, measured on all four rather than assumed from
+  one.
 
 ### Added
 
@@ -245,6 +283,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   says so plainly, states that Python 3.10 or newer must already be present, gives the two routes that
   do work — the wheel attached to the release, or a clone — and names the Windows specifics that decide
   whether `pip` is found at all: ticking *Add python.exe to PATH*, and `py -m pip` when it is not.
+
+- **The duplicate-id count no longer requires the id to be hashable.** `data_quality` built
+  `set(ids)` from whatever each record's `record` field held, so a record whose id parsed as an array
+  or an object raised `TypeError: unhashable type` from inside the duplicate count — out of the one
+  function in this package whose purpose is to report that records look like that, so the report that
+  would have named the bad record is what died on it. Every annotation was satisfied, because the
+  record is a Mapping. `completeness` could not catch it either: `not in (None, "")` is an equality
+  test, so an empty array or an empty object passed as a present id. `accuracy` now requires the
+  identifier to be a non-empty string, and the canonical rule set and the synthetic history are
+  unaffected because every id in them already is one.
 
 ### Changed
 
