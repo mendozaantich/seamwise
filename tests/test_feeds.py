@@ -367,6 +367,9 @@ MALFORMED_FILES = [
     ("json_not_an_array", b'{"observed_on":"2026-03-01"}', "f.json"),
     ("json_array_of_scalars", b"[1,2,3]", "f.json"),
     ("unsupported_extension", b"x", "f.xlsx"),
+    # An integer literal CPython refuses to convert (CVE-2020-10735). `JSONDecodeError` does not cover
+    # it, so it came out of this boundary as a bare `ValueError` in all four interpreters CI runs.
+    ("json_oversized_int_literal", b'[{"value": ' + b"9" * 4400 + b"}]", "f.json"),
 ]
 
 

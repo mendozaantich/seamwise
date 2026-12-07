@@ -106,8 +106,17 @@ def load_rows(data: bytes, name: str) -> list[dict[str, Any]]:
     if name.lower().endswith(".json"):
         try:
             rows = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise ValidationError(f"{name}: invalid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}") from exc
+        except ValueError as exc:
+            # `JSONDecodeError` is a `ValueError`, and so is CPython's refusal to convert an integer
+            # literal of more than 4300 digits -- its mitigation for CVE-2020-10735. Catching only the
+            # decoder's own class let that second one out of this boundary bare, in every interpreter
+            # version CI runs, so a caller could not tell "the file you gave me is malformed" from
+            # "this module is broken". Line and column exist only on the decoder's class.
+            if isinstance(exc, json.JSONDecodeError):
+                raise ValidationError(
+                    f"{name}: invalid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
+                ) from exc
+            raise ValidationError(f"{name}: invalid JSON: {exc}") from exc
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise ValidationError(f"{name}: a JSON feed file is an array of objects")
         return rows

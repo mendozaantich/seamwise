@@ -219,6 +219,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   The two guards together make the matrix answer uniformly: the same nested file is a parse error on
   3.10 and 3.11 and a shape error on 3.12 and later, measured on all four rather than assumed from
   one.
+- **An integer literal a feed file cannot hold is refused by name, in every interpreter.** `load_rows`
+  caught `json.JSONDecodeError`, which does not cover CPython's refusal to convert an integer literal
+  of more than 4300 digits — its mitigation for CVE-2020-10735 — so a JSON feed file carrying one came
+  out of the boundary as a bare `ValueError` in all four interpreters CI runs. This is the sixth site of
+  that class after `/v1/size`, `ai/assist.py`, `ruleset.py` and `panel/archive.py`, and it survived the
+  audit of 2 December because the class was not yet recognized as recurring that day. `JSONDecodeError`
+  is a `ValueError` subclass, so catching the wider class covers both and the message that names the
+  line and column is kept for the narrower one.
 
 ### Added
 
