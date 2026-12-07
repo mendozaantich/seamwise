@@ -248,6 +248,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - `load_rows`'s docstring promised that every malformation is a `ValidationError` naming the file.
   That promise was false in three cases of four, and it being written there is what stopped anybody
   measuring it again. It is now true, and checked by enumeration rather than asserted.
+- **A deeply nested model answer is refused by name, which refutes a closure made on 4 December.**
+  `validate_output` captures `ValueError`, which does not cover `RecursionError`, so a model answer
+  that opens 2000 brackets left the boundary untyped on CPython 3.10 and 3.11. It is reachable with
+  `max_chars` at its default rather than theoretical: 2000 levels of nesting are exactly 4000
+  characters, so the length guard does not filter it. It matters for the reason the rest of this
+  boundary matters — `run` retries the model when the data is bad and must not retry when this module
+  is what is broken, and an untyped exception leaves it unable to tell those apart. The case was closed
+  on 4 December as "deep nesting: no finding" on a measurement taken only on 3.13, where the parser
+  accepts the input and the shape check refuses it. A closure resting on one interpreter closes
+  nothing when CI runs four.
 
 ### Added
 

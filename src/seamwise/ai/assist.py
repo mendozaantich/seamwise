@@ -115,6 +115,16 @@ def validate_output(task: str, raw: str, state: AiState, max_chars: int = 4000) 
         raise ValidationError("model output too long")
     try:
         data = json.loads(raw)
+    except RecursionError as exc:
+        # Reachable with `max_chars` at its default: 2000 levels of nesting are exactly 4000
+        # characters, so the length guard above does not filter it, and a model that opens 2000
+        # brackets is a plausible failure mode. CPython 3.10 and 3.11 exhaust the parser's stack
+        # around 1000 levels; 3.12 and later parse it and the shape check below refuses it. This
+        # closed on 4 December 2026 as "no finding" on a measurement taken only on 3.13, which is
+        # why the guard was missing. `RecursionError` is not a `ValueError`, so it escaped both the
+        # clause under this one and the guard in `run` -- and `run` retries the model when the data
+        # is bad and must not retry when this module is what is broken.
+        raise ValidationError("model output is nested too deeply to parse") from exc
     except ValueError as exc:
         # A model answer that is not JSON is bad data, not a bug in this module, and the caller has to be
         # able to tell those apart: it retries the model for one and must not retry for the other. Both

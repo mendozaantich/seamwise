@@ -166,6 +166,26 @@ def test_a_model_answer_that_is_not_one_json_object_is_refused_by_name():
     # and that arrives as a plain ValueError from inside the parser.
     with pytest.raises(ValidationError):
         assist.validate_output("lesson", '{"x": ' + "9" * 4500 + "}", AiState.SHADOW, max_chars=10000)
+    # Deep nesting, and it is reachable with `max_chars` at its default: 2000 levels are exactly 4000
+    # characters, so the length guard does not filter it. Built as text, because `json.dumps` would
+    # exhaust the stack preparing the case on 3.10 and 3.11 -- the very versions it is for, where the
+    # parser raises `RecursionError`. On 3.12 and later the parser accepts it and the shape check
+    # refuses it, which is why a measurement taken only on 3.13 closed this as "no finding".
+    deep = ("[" * 2000) + ("]" * 2000)
+    assert len(deep) == 4000
+    with pytest.raises(ValidationError):
+        assist.validate_output("lesson", deep, AiState.SHADOW)
+    # The same nesting inside a value is version-dependent in a way no single assertion can pin: the
+    # parser raises on 3.10 and 3.11, while 3.12 and later parse it and `_valid` records it as a
+    # violation. Both are acceptable answers; what must hold on all four is that nothing untyped
+    # escapes, so that is what is asserted.
+    nested_value = '{"rationale": ' + "[" * 1500 + "]" * 1500 + "}"
+    try:
+        _, violations = assist.validate_output("lesson", nested_value, AiState.SHADOW)
+    except ValidationError:
+        pass
+    else:
+        assert violations == ["invalid value: rationale"]
 
 
 def test_the_boundary_checks_its_own_two_arguments():
