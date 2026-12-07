@@ -357,6 +357,10 @@ def test_the_allow_list_decides_on_the_scheme_before_the_host(url, allowed):
     assert bool(allow.allows_url(url)) is allowed
 
 
+# Built as text rather than with `json.dumps`, which would exhaust the stack preparing the case on
+# 3.10 and 3.11: a test has to build its input with what it tests, not with what it studies.
+DEEPLY_NESTED_JSON = (("[" * 2000) + ("]" * 2000)).encode()
+
 MALFORMED_FILES = [
     # (id, bytes, name) -- every one of these is a file another system actually produces
     ("latin1_csv", "observed_on,value\n2026-03-01,medición\n".encode("latin-1"), "f.csv"),
@@ -370,6 +374,9 @@ MALFORMED_FILES = [
     # An integer literal CPython refuses to convert (CVE-2020-10735). `JSONDecodeError` does not cover
     # it, so it came out of this boundary as a bare `ValueError` in all four interpreters CI runs.
     ("json_oversized_int_literal", b'[{"value": ' + b"9" * 4400 + b"}]", "f.json"),
+    # Refused for different reasons on different interpreters -- the parser's stack on 3.10 and 3.11,
+    # the shape check on 3.12 and later -- and it has to be the same answer on all four.
+    ("json_nested_too_deeply", DEEPLY_NESTED_JSON, "f.json"),
 ]
 
 

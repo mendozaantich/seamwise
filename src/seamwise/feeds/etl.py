@@ -106,6 +106,13 @@ def load_rows(data: bytes, name: str) -> list[dict[str, Any]]:
     if name.lower().endswith(".json"):
         try:
             rows = json.loads(text)
+        except RecursionError as exc:
+            # Where this is raised depends on the interpreter, so the same file is a parse error on two
+            # of the versions CI runs and something else on the other two. CPython 3.10 and 3.11 exhaust
+            # the parser's stack around 1000 levels; 3.12 and later parse 3000 without recursing through
+            # Python frames, and nesting at the top level is then refused by the shape check below.
+            # `RecursionError` is not a `ValueError`, so it escaped the clause under this one.
+            raise ValidationError(f"{name}: the JSON is nested too deeply to read") from exc
         except ValueError as exc:
             # `JSONDecodeError` is a `ValueError`, and so is CPython's refusal to convert an integer
             # literal of more than 4300 digits -- its mitigation for CVE-2020-10735. Catching only the

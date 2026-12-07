@@ -227,6 +227,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   audit of 2 December because the class was not yet recognized as recurring that day. `JSONDecodeError`
   is a `ValueError` subclass, so catching the wider class covers both and the message that names the
   line and column is kept for the narrower one.
+- **A feed file nested too deeply is refused by name, and the answer no longer depends on the
+  interpreter.** `RecursionError` is not a `ValueError`, so it escaped `load_rows` untyped on CPython
+  3.10 and 3.11, where the parser exhausts its stack around 1000 levels. On 3.12 and later the parser
+  reaches 3000 levels without recursing through Python frames and the shape check refuses the file
+  instead — so one and the same file was a parse error on two of the four interpreters CI runs and a
+  typed refusal on the other two. Both now answer alike.
 
 ### Added
 
