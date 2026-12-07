@@ -14,6 +14,7 @@ from typing import Any
 from ..errors import AccessDenied, ValidationError
 from ..security.fields import RESTRICTED_FIELDS
 from ..security.logs import mask
+from ..serialization import encodable as _encodable
 from .harness import HarnessRegistry
 from .policy import AiControl, AiState
 from .provider import ModelProvider
@@ -71,17 +72,6 @@ def _schema(task: str) -> dict[str, str]:
     if task not in SCHEMAS:
         raise ValidationError(f"unknown AI task {task!r}")
     return SCHEMAS[task]
-
-
-def _encodable(v: str) -> bool:
-    """A string this package can actually store. `json.loads` accepts a lone surrogate escape, and the
-    string it produces cannot be encoded as UTF-8: it cannot be hashed, and it cannot be written to the
-    audit log. Rejecting it here keeps that failure at the boundary that read it."""
-    try:
-        v.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
 
 
 def _valid(kind: str, v: Any) -> bool:

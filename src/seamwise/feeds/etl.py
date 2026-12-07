@@ -29,6 +29,7 @@ from typing import Any
 
 from ..errors import ValidationError
 from ..security.fields import is_envelope
+from ..serialization import encodable
 from .contract import DataContract
 
 PROVENANCE = ("source", "channel", "recorded_by", "recorded_at", "file_digest", "contract_digest", "origin")
@@ -89,13 +90,51 @@ def file_digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _reject_unencodable(rows: list[dict[str, Any]], name: str) -> None:
+    """Refuse a parsed feed that holds a string this package cannot write back out.
+
+    `json.loads` accepts a lone surrogate escape, so a file parses cleanly and still carries a column
+    name or a value that cannot be encoded as UTF-8. Nothing was raised: the batch transformed, the
+    digest computed -- `json.dumps` escapes to ASCII by default, so it survived by accident -- and the
+    column name travelled into `dropped_fields`, so `seamwise feeds` died with a `UnicodeEncodeError`
+    while *printing* the report of the file it had just ingested, three steps from the file and in the
+    one method whose job is to say what was wrong with it. Silent acceptance is the worse class
+    precisely because of that distance.
+
+    The walk is iterative. What it walks is the other system's structure, and recursing through that is
+    the defect guarded one function below.
+
+    The CSV path needs no such check: its text comes from `bytes.decode`, which cannot produce a lone
+    surrogate."""
+    stack: list[tuple[str, Any]] = [(f"row {i}", r) for i, r in enumerate(rows, start=1)]
+    while stack:
+        where, node = stack.pop()
+        if isinstance(node, str):
+            if not encodable(node):
+                raise ValidationError(f"{name}: {where} holds text that is not valid UTF-8 (a lone surrogate)")
+        elif isinstance(node, dict):
+            for k, v in node.items():
+                if isinstance(k, str) and not encodable(k):
+                    raise ValidationError(
+                        f"{name}: {where} has a column name that is not valid UTF-8 (a lone surrogate)"
+                    )
+                stack.append((f"{where}, column {k!r}", v))
+        elif isinstance(node, list):
+            stack.extend((f"{where}[{j}]", v) for j, v in enumerate(node))
+
+
 def load_rows(data: bytes, name: str) -> list[dict[str, Any]]:
     """CSV (with a header) or a JSON array of objects.
 
     This is the boundary where another system's file enters, so every way a file can be malformed is a
     `ValidationError` that names the file and what is wrong with it. The three that actually arrive:
     a spreadsheet saved in the machine's local encoding rather than UTF-8, a header with the same
-    column twice, and a row with more values than the header has columns."""
+    column twice, and a row with more values than the header has columns.
+
+    That claim was false in three cases of four until 7 December 2026 -- an over-long integer literal,
+    nesting deeper than the parser's stack, and a lone surrogate escape -- and the claim being written
+    here is what stopped anybody measuring it again. It is now checked by enumeration rather than
+    asserted."""
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -126,6 +165,7 @@ def load_rows(data: bytes, name: str) -> list[dict[str, Any]]:
             raise ValidationError(f"{name}: invalid JSON: {exc}") from exc
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise ValidationError(f"{name}: a JSON feed file is an array of objects")
+        _reject_unencodable(rows, name)
         return rows
     if name.lower().endswith(".csv"):
         reader = csv.DictReader(io.StringIO(text))

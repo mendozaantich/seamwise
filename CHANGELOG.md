@@ -233,6 +233,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   reaches 3000 levels without recursing through Python frames and the shape check refuses the file
   instead — so one and the same file was a parse error on two of the four interpreters CI runs and a
   typed refusal on the other two. Both now answer alike.
+- **A feed file carrying a lone surrogate escape is refused instead of ingested.** This was the worse
+  class — silent acceptance — and the distance between the file and the failure is what made it worse
+  than a crash. `json.loads` accepts a lone surrogate escape and the string it produces cannot be
+  encoded as UTF-8, so the file was ingested, the batch transformed and the digest computed — the
+  digest survived by accident, because `json.dumps` escapes to ASCII at its default — and the column
+  name travelled into `dropped_fields`, so `seamwise feeds` died with a `UnicodeEncodeError` while
+  *printing* the report of the file it had just read, in the one method whose job is to say what was
+  wrong with the batch. The sixth site of this class after `security/fields.py`, `ai/assist.py` and
+  `ruleset.py`, so the predicate that answers it now lives once, in `serialization.encodable`, rather
+  than being reimplemented per boundary. The walk that applies it is iterative, because what it walks
+  is the other system's structure. The CSV path needs no check: its text comes from `bytes.decode`,
+  which cannot produce a lone surrogate.
+- `load_rows`'s docstring promised that every malformation is a `ValidationError` naming the file.
+  That promise was false in three cases of four, and it being written there is what stopped anybody
+  measuring it again. It is now true, and checked by enumeration rather than asserted.
 
 ### Added
 

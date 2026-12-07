@@ -33,6 +33,20 @@ _INPUT_FIELDS = {
 }
 
 
+def encodable(value: str) -> bool:
+    """Whether a string this package has parsed can actually be written back out.
+
+    `json.loads` accepts a lone surrogate escape, and the Python string it produces cannot be encoded
+    as UTF-8: it cannot be hashed, written to the audit log, or printed. Every boundary that parses
+    somebody else's JSON needs this same question answered, so it is asked in one place rather than
+    reimplemented per module -- two copies of a four-line predicate is how the copies drift apart."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _enum(enum: type[Enum], value: Any, name: str) -> Any:
     try:
         return enum(value)

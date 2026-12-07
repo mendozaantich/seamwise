@@ -377,6 +377,11 @@ MALFORMED_FILES = [
     # Refused for different reasons on different interpreters -- the parser's stack on 3.10 and 3.11,
     # the shape check on 3.12 and later -- and it has to be the same answer on all four.
     ("json_nested_too_deeply", DEEPLY_NESTED_JSON, "f.json"),
+    # A lone surrogate escape parses, and the string it produces cannot be encoded as UTF-8. Accepted
+    # in silence until 7 December 2026, in a column name and in a value alike.
+    ("json_surrogate_in_column_name", b'[{"value": 1, "k\\ud800": 2}]', "f.json"),
+    ("json_surrogate_in_value", b'[{"value": "v\\ud800"}]', "f.json"),
+    ("json_surrogate_nested_in_value", b'[{"value": {"inner": ["v\\ud800"]}}]', "f.json"),
 ]
 
 
@@ -403,6 +408,24 @@ def test_a_well_formed_feed_file_still_loads():
     assert load_rows(b"", "f.csv") == []
     assert load_rows(b"observed_on,value\n2026-03-01\n", "f.csv") == [{"observed_on": "2026-03-01", "value": None}]
     assert load_rows(b'[{"observed_on":"2026-03-01","value":12}]', "f.json")[0]["value"] == 12
+
+
+def test_the_report_of_a_loaded_feed_can_be_printed_the_way_the_cli_prints_it():
+    """The property the surrogate check restores, stated as the command states it.
+
+    `cli.py` ends `seamwise feeds` with `print(json.dumps(batch.report(), ensure_ascii=False))`, and
+    the place a lone surrogate killed was that `print`, not the `dumps`: `ensure_ascii=False` hands
+    back a string holding the surrogate without complaining, and encoding it to standard output is
+    what raised. `digest()` survived by accident, because it dumps with `ensure_ascii` at its default
+    and so escapes the surrogate to ASCII. So the file was ingested, the batch transformed and the
+    digest computed -- and the command died showing the report of what it had just ingested.
+
+    A probe that measures this with `repr` or with a default `json.dumps` reports success: both escape
+    to ASCII. The string itself has to be encoded."""
+    rows = load_rows(b'[{"observed_on": "2026-03-01", "value": 12, "spare": "x"}]', "f.json")
+    batch = transform(rows, WORK_ORDERS, recorded_by="analyst")
+    json.dumps(batch.report(), indent=2, ensure_ascii=False).encode("utf-8")
+    assert batch.digest()
 
 
 def test_the_batch_report_survives_an_undeclared_field_with_no_name():
