@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ValidationError
+from ..serialization import find_unencodable
 from .render import render_panel
 from .state import PanelState
 from .theme import Theme
@@ -72,6 +73,17 @@ def _read_index(index: Path) -> list[dict[str, Any]]:
                 raise ValidationError(f"index line {n}: {name} is missing or not a string")
         if not isinstance(entry.get("state"), dict):
             raise ValidationError(f"index line {n}: state is missing or not an object")
+        bad = find_unencodable(entry)
+        if bad is not None:
+            # The 6 December audit guarded `RecursionError` where the state is hashed and stopped
+            # there, because that was the case it had measured. A lone surrogate escape walks
+            # straight past every check above -- it parses, `state` is still an object -- and then
+            # `_sha(_canon(...))` raises `UnicodeEncodeError` out of the verifier, in all four
+            # versions. A guard belongs where the question is asked, not where one case landed.
+            what, at = bad
+            raise ValidationError(
+                f"index line {n}: {what} that is not encodable as UTF-8 (a lone surrogate){at and f' at {at}'}"
+            )
         name = entry["svg"]
         # `Path("..").name` is `".."`, not `""`, so a lone `..` passes the comparison below and has
         # to be named: it resolves to the archive root, a directory. `.` and the empty name resolve
