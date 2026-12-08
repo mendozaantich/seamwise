@@ -302,6 +302,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   `seamwise export --input`, so it is the boundary a person hits by mistyping a path or pointing the
   command at a file another system produced. A missing file and a directory were already exit 2
   through the io branch and stay there.
+- **The hashing guard in the audit verifier does fire, and the note saying it could not was
+  measuring the wrong depth.** Both chain verifiers guard `RecursionError` where an entry is hashed,
+  and on 8 December that guard was written down as unreachable on every runtime that could be
+  measured: reintroducing the defect made no case fail, so the premise was recorded as unproven and
+  the guard kept as a belt. It was reachable all along. That probe used a fixed 2000 levels, which
+  on 3.10 and 3.11 the reader refuses long before anything is hashed and which on 3.13 is nowhere
+  near the ceiling, so it exercised neither side of the question. Swept across the boundary instead,
+  and on all four CI runtimes for the first time: the deepest line `audit.verify` reads is 991 levels
+  on 3.10 and 3.11, and at exactly that depth the entry is read fine and the hash runs out of stack
+  — a window one level wide, because the two ceilings are C-level stack budgets a frame or two apart
+  rather than counts of Python frames. The twin guard in `panel.archive.verify` is unreachable on all
+  four with the nesting placed inside `state`, where the shape checks cannot intercept it, and that
+  is now a measurement rather than a gap. Both guards stay, their comments state what was measured,
+  and the boundary is swept by a test instead of sampled at one depth.
 
 ### Added
 
