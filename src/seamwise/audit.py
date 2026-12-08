@@ -56,34 +56,55 @@ class AuditLog:
     path: Path
 
     def __post_init__(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.touch(exist_ok=True)
+        self.path = Path(self.path)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.touch(exist_ok=True)
+        except (OSError, ValueError) as exc:
+            # A path that is a directory, or holds a NUL byte, is not a log this can be appended
+            # to. Reported as such rather than as `IsADirectoryError` or the bare `ValueError`
+            # that `touch` raises from `utime`.
+            raise ValidationError(f"cannot open audit log {str(self.path)!r}: {exc}") from exc
 
     def _tail(self, block: int = 8192) -> tuple[int, str]:
         """Sequence number and hash of the last entry, read by seeking back from the end of the file
         rather than scanning it. Appending used to read every line written so far, so the cost of a
         session grew with the square of its length. The file is still read on every append, so a log
         another process has extended is seen, which a cached tail would not be."""
-        with self.path.open("rb") as fh:
-            fh.seek(0, 2)
-            pos = size = fh.tell()
-            if size == 0:
-                return 0, GENESIS
-            buf = b""
-            while pos > 0:
-                step = min(block, pos)
-                pos -= step
-                fh.seek(pos)
-                buf = fh.read(step) + buf
-                # A newline left inside the buffer once the trailing ones are gone means the whole of
-                # the last line is in hand; reaching the start of the file means the same.
-                if b"\n" in buf.rstrip(b"\n") or pos == 0:
-                    break
+        try:
+            with self.path.open("rb") as fh:
+                fh.seek(0, 2)
+                pos = size = fh.tell()
+                if size == 0:
+                    return 0, GENESIS
+                buf = b""
+                while pos > 0:
+                    step = min(block, pos)
+                    pos -= step
+                    fh.seek(pos)
+                    buf = fh.read(step) + buf
+                    # A newline left inside the buffer once the trailing ones are gone means the
+                    # whole of the last line is in hand; reaching the start of the file means the
+                    # same.
+                    if b"\n" in buf.rstrip(b"\n") or pos == 0:
+                        break
+        except OSError as exc:
+            raise ValidationError(f"cannot read audit log {self.path}: {exc}") from exc
         last = buf.strip().rsplit(b"\n", 1)[-1].strip()
         if not last:
             return 0, GENESIS
-        entry = json.loads(last)
-        return int(entry["seq"]), str(entry["hash"])
+        where = f"audit log {self.path}: last line"
+        try:
+            text = last.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValidationError(f"{where} is not UTF-8") from exc
+        entry = _entry_from_line(text, where)
+        seq, head = entry.get("seq"), entry.get("hash")
+        # `isinstance(seq, bool)` is excluded on purpose: a bool is an int in Python, so `True`
+        # would otherwise pass as the sequence number 1.
+        if not isinstance(seq, int) or isinstance(seq, bool) or not isinstance(head, str):
+            raise ValidationError(f"{where} has no usable seq and hash to chain this entry onto")
+        return seq, head
 
     def append(
         self,
