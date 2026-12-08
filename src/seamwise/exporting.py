@@ -115,14 +115,16 @@ def sizing_rows(results: Iterable[Any]) -> list[dict[str, Any]]:
 
 
 def audit_rows(log_path: str | Path) -> list[dict[str, Any]]:
-    """One row per audit entry. `detail` varies by event and stays in the JSON Lines twin."""
-    rows = []
-    for line in Path(log_path).read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        entry = json.loads(line)
-        rows.append({c: entry.get(c) for c in AUDIT_COLUMNS})
-    return rows
+    """One row per audit entry. `detail` varies by event and stays in the JSON Lines twin.
+
+    The log is read through the judgement in `audit`, so a file that is missing, is a directory,
+    is not UTF-8, or holds a line that is not an entry is a `ValidationError` naming it. This is
+    the export an auditor is pointed at, and a traceback out of it says nothing about the file
+    they were handed.
+    """
+    from .audit import read_entries
+
+    return [{c: entry.get(c) for c in AUDIT_COLUMNS} for entry in read_entries(log_path)]
 
 
 def _cell(value: Any) -> str:

@@ -46,6 +46,27 @@ def _entry_from_line(line: str, where: str) -> dict[str, Any]:
     return entry
 
 
+def read_entries(path: str | Path) -> list[dict[str, Any]]:
+    """Every entry in the log, each line judged, or a `ValidationError` naming the line.
+
+    For readers that need the entries themselves rather than a verdict on the chain: the CSV twin,
+    and a session resuming against its own log. `verify` streams the file instead of calling this,
+    so that judging a log does not require holding all of it in memory at once.
+    """
+    log = Path(path)
+    try:
+        raw = log.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        # `UnicodeDecodeError` is a `ValueError`, so a log saved in the machine's local encoding
+        # arrives here together with a missing file, a directory and a NUL byte in the path.
+        raise ValidationError(f"cannot read audit log {log}: {exc}") from exc
+    return [
+        _entry_from_line(line, f"audit log {log}: line {n}")
+        for n, line in enumerate(raw.splitlines(), start=1)
+        if line.strip()
+    ]
+
+
 def _entry_hash(entry: dict[str, Any]) -> str:
     body = {k: v for k, v in entry.items() if k != "hash"}
     return hashlib.sha256(canonical_json(body)).hexdigest()
