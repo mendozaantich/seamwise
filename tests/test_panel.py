@@ -484,3 +484,23 @@ def test_a_blank_line_is_tolerated_but_a_blanked_snapshot_is_not(tmp_path):
     assert verify(tmp_path / "a")[0] is True
     arch.index.write_text("\n".join([lines[0], "", lines[2]]) + "\n", encoding="utf-8")
     assert verify(tmp_path / "a") == (False, 2, "snapshot 2: chain broken")
+
+
+@pytest.mark.parametrize("payload", ['"x": "\\udcff"', '"\\udcff": "x"'], ids=["in a value", "in a key"])
+def test_a_snapshot_that_cannot_be_encoded_is_answered(tmp_path, payload):
+    """The 6 December audit guarded `RecursionError` where the state is hashed and stopped there,
+    because that was the case it had measured. A lone surrogate escape walks past every check --
+    it parses, `state` is still an object -- and `_sha(_canon(...))` then raised
+    `UnicodeEncodeError` out of the verifier on every runtime, with no interpreter dependency."""
+    arch = _archive(tmp_path / "a")
+    lines = arch.index.read_text(encoding="utf-8").splitlines()
+    entry = json.loads(lines[-1])
+    entry["state"] = {"prev_digest": entry["prev"], "bad": "placeholder"}
+    lines[-1] = json.dumps(entry, sort_keys=True, ensure_ascii=False, separators=(",", ":")).replace(
+        '"bad":"placeholder"', payload.replace(": ", ":")
+    )
+    arch.index.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    ok, _n, msg = verify(tmp_path / "a")
+    assert ok is False and "not encodable as UTF-8" in msg
+    with pytest.raises(ValidationError, match="not encodable as UTF-8"):
+        arch.entries()
