@@ -100,10 +100,31 @@ class RunResult:
 
 
 def _load_state(path: Path) -> dict[str, Any]:
-    if path.exists():
-        state: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-        return state
-    return {"completed": [], "version": __version__}
+    """The convenience cache of completed steps, judged. The log remains the evidence.
+
+    A file this package wrote, but one a person can edit and one that is read back to decide which
+    steps a resumed run skips, so it is judged like any other file read from disk. `completed` has
+    to be a list of strings and not merely iterable: `set("SOP-01:1")` is a set of seven
+    characters, which is the same comparison-that-converts that accepted `tuple("abc")` as three
+    lessons on 2 December and `sorted("12345")` as five response tiers on 5 December.
+    """
+    if not path.exists():
+        return {"completed": [], "version": __version__}
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        # `UnicodeDecodeError` and the bare `ValueError` from an over-long integer literal are
+        # both `ValueError`; a missing parent or a directory in the way is the `OSError`.
+        raise ValidationError(f"cannot read session state {path}: {exc}") from exc
+    except RecursionError as exc:
+        raise ValidationError(f"session state {path} is nested too deeply to read") from exc
+    if not isinstance(state, dict):
+        raise ValidationError(f"session state {path} is {type(state).__name__}, not an object")
+    done = state.get("completed", [])
+    if not isinstance(done, list) or not all(isinstance(x, str) for x in done):
+        raise ValidationError(f"session state {path}: completed is not a list of step keys")
+    state["completed"] = done
+    return state
 
 
 def _read_log(log_path: Path) -> tuple[dict[str, Any] | None, set[str]]:
