@@ -238,3 +238,36 @@ def test_a_malformed_view_is_answered_not_raised_on(name, view):
 def test_a_well_formed_view_still_verifies():
     assert verify_view(_signed_shape({"x": 1})) is True
     assert verify_view(_signed_shape({"x": 1}, valid_until="2020-01-01T00:00:00+00:00")) is False, "expired"
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["nul in path", "over-long integer literal", "deep nesting", "not utf-8", "missing", "a directory"],
+)
+def test_the_cli_exit_codes_hold_for_every_malformed_input(tmp_path, capsys, label):
+    """This module documents its exit codes as stable: 0 ok, 2 invalid input. `main` maps only
+    `ValidationError`, the two framework errors and `OSError` onto one, so anything else out of
+    `_read_json` is a traceback and an exit code that is not in the contract. Three escaped: a
+    path holding a NUL byte and an integer literal above CPython's 4300-digit limit, both as bare
+    `ValueError`s that `json.JSONDecodeError` does not cover, and deep nesting as a
+    `RecursionError` on 3.10 and 3.11. Measured through `main`, which is the real surface: a
+    missing file and a directory were already exit 2 through its io branch and stay so."""
+    if label == "nul in path":
+        target = str(tmp_path / "a\x00b.json")
+    elif label == "missing":
+        target = str(tmp_path / "nope.json")
+    elif label == "a directory":
+        (tmp_path / "d").mkdir()
+        target = str(tmp_path / "d")
+    else:
+        f = tmp_path / "in.json"
+        if label == "over-long integer literal":
+            f.write_text('{"a": ' + "1" * 4400 + "}", encoding="utf-8")
+        elif label == "deep nesting":
+            # built as text: with `json.dumps` the preparation itself recurses on 3.10 and 3.11
+            f.write_text("[" * 2000 + "1" + "]" * 2000, encoding="utf-8")
+        else:
+            f.write_bytes(b'{"a": "caf\xe9"}')
+        target = str(f)
+    assert cli(["size", target]) == 2
+    capsys.readouterr()

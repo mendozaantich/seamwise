@@ -22,13 +22,32 @@ MAX_INPUT_BYTES = 1_000_000
 
 
 def _read_json(source: str) -> Any:
-    raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1) if source == "-" else Path(source).read_bytes()
+    """The command line's JSON entry: standard input, or a path the caller chose.
+
+    Every way the input can be malformed has to be a `ValidationError`, because the exit codes at
+    the top of this module are documented as stable and `main` maps only `ValidationError`, the two
+    framework errors and `OSError` onto one. Anything else is a traceback and an exit code that is
+    not in the contract -- which is what a bare `ValueError` and a `RecursionError` were.
+    """
+    try:
+        raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1) if source == "-" else Path(source).read_bytes()
+    except ValueError as exc:
+        # A path holding a NUL byte raises a bare `ValueError`, not an `OSError`, so the io branch
+        # in `main` does not cover it. A missing file and a directory do, and stay exit 2 there.
+        raise ValidationError(f"not a usable input path: {exc}") from exc
     if len(raw) > MAX_INPUT_BYTES:
         raise ValidationError("input larger than 1 MB")
     try:
         return json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except ValueError as exc:
+        # `ValueError`, not `(UnicodeDecodeError, json.JSONDecodeError)`: both of those are
+        # `ValueError` subclasses, and so is the bare one CPython raises for an integer literal
+        # above its 4300-digit conversion limit, which the narrower pair left uncovered.
         raise ValidationError(f"invalid JSON: {exc}") from exc
+    except RecursionError as exc:
+        # 3.10 and 3.11 raise inside the parser at about 1000 levels; 3.12 and later parse far
+        # deeper and the input is then refused by its shape.
+        raise ValidationError("input is nested too deeply to read") from exc
 
 
 def _cmd_size(args: argparse.Namespace) -> int:
