@@ -18,6 +18,7 @@ from typing import Any
 
 from .errors import ValidationError
 from .ruleset import canonical_json
+from .serialization import find_unencodable
 
 GENESIS = "0" * 64
 
@@ -43,6 +44,13 @@ def _entry_from_line(line: str, where: str) -> dict[str, Any]:
         raise ValidationError(f"{where}: nested too deeply to read") from exc
     if not isinstance(entry, dict):
         raise ValidationError(f"{where}: {type(entry).__name__}, not a log entry object")
+    bad = find_unencodable(entry)
+    if bad is not None:
+        # The line parses and the string it produced cannot be encoded as UTF-8, so the entry
+        # cannot be hashed, re-exported or printed. Refused where the log is read, because the
+        # readers downstream only find out at the write.
+        what, at = bad
+        raise ValidationError(f"{where}: {what} that is not encodable as UTF-8 (a lone surrogate){at and f' at {at}'}")
     return entry
 
 
@@ -200,12 +208,6 @@ def verify(path: str | Path) -> tuple[bool, int, str]:
                     # The parser accepted the line on this runtime (3.12 and later parse 3000
                     # levels), so the recursion lands in the canonical serialization instead.
                     return False, n, f"line {lineno}: nested too deeply to hash"
-                except UnicodeEncodeError:
-                    # `json.loads` accepts a lone surrogate escape and the string it produces
-                    # cannot be encoded to UTF-8 -- which is what every digest in this package
-                    # does, `canonical_json` dumping with `ensure_ascii=False` and encoding. The
-                    # line parses, so this is reached while hashing and not while reading.
-                    return False, n, f"line {lineno}: holds text that is not encodable as UTF-8"
                 if altered:
                     return False, n, f"line {lineno}: content altered (hash mismatch)"
                 prev, n = str(entry["hash"]), n + 1

@@ -29,7 +29,7 @@ from typing import Any
 
 from ..errors import ValidationError
 from ..security.fields import is_envelope
-from ..serialization import encodable
+from ..serialization import find_unencodable
 from .contract import DataContract
 
 PROVENANCE = ("source", "channel", "recorded_by", "recorded_at", "file_digest", "contract_digest", "origin")
@@ -101,26 +101,21 @@ def _reject_unencodable(rows: list[dict[str, Any]], name: str) -> None:
     one method whose job is to say what was wrong with it. Silent acceptance is the worse class
     precisely because of that distance.
 
-    The walk is iterative. What it walks is the other system's structure, and recursing through that is
-    the defect guarded one function below.
+    The walk itself lives in `serialization.find_unencodable`: the audit log needs the same question
+    answered, and a walk written twice is a walk whose two copies drift apart. It is iterative there,
+    because what it walks is the other system's structure and recursing through that is the defect
+    guarded one function below.
 
     The CSV path needs no such check: its text comes from `bytes.decode`, which cannot produce a lone
     surrogate."""
-    stack: list[tuple[str, Any]] = [(f"row {i}", r) for i, r in enumerate(rows, start=1)]
-    while stack:
-        where, node = stack.pop()
-        if isinstance(node, str):
-            if not encodable(node):
-                raise ValidationError(f"{name}: {where} holds text that is not valid UTF-8 (a lone surrogate)")
-        elif isinstance(node, dict):
-            for k, v in node.items():
-                if isinstance(k, str) and not encodable(k):
-                    raise ValidationError(
-                        f"{name}: {where} has a column name that is not valid UTF-8 (a lone surrogate)"
-                    )
-                stack.append((f"{where}, column {k!r}", v))
-        elif isinstance(node, list):
-            stack.extend((f"{where}[{j}]", v) for j, v in enumerate(node))
+    for i, row in enumerate(rows, start=1):
+        found = find_unencodable(row, f"row {i}")
+        if found is None:
+            continue
+        what, where = found
+        if what == "a key":
+            raise ValidationError(f"{name}: {where} has a column name that is not valid UTF-8 (a lone surrogate)")
+        raise ValidationError(f"{name}: {where} holds text that is not valid UTF-8 (a lone surrogate)")
 
 
 def load_rows(data: bytes, name: str) -> list[dict[str, Any]]:

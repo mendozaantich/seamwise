@@ -47,6 +47,33 @@ def encodable(value: str) -> bool:
     return True
 
 
+def find_unencodable(node: Any, where: str = "") -> tuple[str, str] | None:
+    """Where the first string in a parsed structure that cannot be written back out sits, or None.
+
+    Returns `(what, where)`: `what` is `"text"` or `"a key"`, and `where` locates it relative to the
+    label passed in. `encodable` answers the question for one string; this answers it for a whole
+    document, and it lives here for the same reason: two boundaries now need the walk, and two
+    copies of it is how the copies drift apart.
+
+    The walk is iterative. What it walks is a structure parsed from somebody else's file, and
+    recursing through that is itself the defect guarded at every one of these boundaries.
+    """
+    stack: list[tuple[str, Any]] = [(where, node)]
+    while stack:
+        at, cur = stack.pop()
+        if isinstance(cur, str):
+            if not encodable(cur):
+                return "text", at
+        elif isinstance(cur, dict):
+            for k, v in cur.items():
+                if isinstance(k, str) and not encodable(k):
+                    return "a key", at
+                stack.append((f"{at}, column {k!r}" if at else f"column {k!r}", v))
+        elif isinstance(cur, list):
+            stack.extend((f"{at}[{j}]", v) for j, v in enumerate(cur))
+    return None
+
+
 def _enum(enum: type[Enum], value: Any, name: str) -> Any:
     try:
         return enum(value)
