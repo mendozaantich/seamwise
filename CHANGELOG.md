@@ -258,6 +258,40 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   on 4 December as "deep nesting: no finding" on a measurement taken only on 3.13, where the parser
   accepts the input and the shape check refuses it. A closure resting on one interpreter closes
   nothing when CI runs four.
+- **The audit log is judged where it is read, in all four places that read it.** `verify` is the
+  verifier for the hash-chained audit log, and the module says what the threat is: tampering is
+  evident, not impossible, because whoever controls the file can rewrite the whole chain. It caught
+  `json.JSONDecodeError` and nothing else. Of twenty-one malformations enumerated through this
+  boundary, twelve left it untyped — a missing log or a directory as `OSError`, a NUL byte in the path
+  and an integer literal above CPython's 4300-digit limit as bare `ValueError`s, a locale-encoded log
+  as `UnicodeDecodeError`, deep nesting as `RecursionError` on 3.10 and 3.11, and five separate
+  `AttributeError`s from reading `.get` off a line that parsed to a number, string, null, array or
+  bool. A verifier that throws cannot be called on the input it exists to judge, and
+  `selfaudit.integrity` turns its answer into the finding "audit log hash chain: ok", so a typo in a
+  path had to be reported rather than raised. A log line now becomes an entry in one place, and the
+  three other readers go through the same judgement: `AuditLog.append`, which indexed whatever the
+  last line parsed to and so lost the entry a session was recording behind one of thirteen untyped
+  exceptions; `exporting.audit_rows`, the CSV twin an auditor is pointed at, which caught nothing at
+  all; and `guide._read_log`, which decides which steps a resumed run skips and keyed them with
+  `entry['sop']`. The two verifiers in this package now answer the same way.
+- **An audit entry that cannot be written back out is refused at the file.** `json.loads` accepts a
+  lone surrogate escape and the string it yields cannot be encoded as UTF-8. Nothing was raised at the
+  boundary: the entry was read, the row built, the CSV assembled — and `seamwise export --audit` then
+  died with `UnicodeEncodeError` while *writing* the package, three steps from the cause and in the
+  command whose whole purpose is to produce the evidence somebody else checks. Eighth site of this
+  class, and the one the helper's own docstring had named since 7 December without the audit log ever
+  asking the question. The same hole was still open in the panel verifier, where 6 December's guard was
+  placed where its one measured case landed: a lone surrogate walks past every check in the index
+  reader and raised out of `verify` on every runtime. Both are refused where the file is read, by one
+  walk now shared rather than copied.
+- **The session state cache is judged, and a string is no longer a list of completed steps.**
+  `_load_state` checked nothing: nine of ten malformations came out untyped, and the tenth was
+  accepted in silence — `completed` as the string `"SOP-01:1"` became `set("SOP-01:1")`, seven
+  characters, from a function annotated to return step keys. Third sighting of that shape after
+  `tuple("abc")` on 2 December and `sorted("12345")` on 5 December. The harm was bounded and is
+  recorded as such: `run` unions these keys with the steps read from the log, and the log is the
+  evidence, so a corrupted cache made a session repeat a step it had already recorded rather than skip
+  one it had not.
 
 ### Added
 
