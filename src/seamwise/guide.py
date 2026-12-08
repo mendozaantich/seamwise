@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from . import __version__
-from .audit import AuditLog
+from .audit import AuditLog, read_entries
 from .errors import RulesetIntegrityError, ValidationError
 from .ruleset import canonical
 from .scenario import CONDITION_LABEL, DISCLAIMER, HANDLERS, NARRATION, PEOPLE, Context, sim_time
@@ -114,16 +114,25 @@ def _read_log(log_path: Path) -> tuple[dict[str, Any] | None, set[str]]:
     steps: set[str] = set()
     if not log_path.exists():
         return None, steps
-    with log_path.open(encoding="utf-8") as fh:
-        for line in fh:
-            if not line.strip():
-                continue
-            entry = json.loads(line)
-            event = entry.get("event")
-            if event == "session_start" and started is None:
-                started = entry.get("detail", {})
-            elif event == "step":
-                steps.add(f"{entry['sop']}:{entry['step']}")
+    for entry in read_entries(log_path):
+        event = entry.get("event")
+        if event == "session_start" and started is None:
+            detail = entry.get("detail", {})
+            if not isinstance(detail, dict):
+                # `_refuse_if_procedure_changed` reads the recorded digests off this, so a detail
+                # that is not an object became an `AttributeError` there instead of being refused.
+                raise ValidationError(
+                    f"audit log {log_path}: session_start detail is {type(detail).__name__}, not an object"
+                )
+            started = detail
+        elif event == "step":
+            sop, step = entry.get("sop"), entry.get("step")
+            # A bool is an int in Python, so `True` would otherwise pass as step number 1.
+            if not isinstance(sop, str) or not isinstance(step, int) or isinstance(step, bool):
+                raise ValidationError(
+                    f"audit log {log_path}: a step entry has no usable sop and step number to key it by"
+                )
+            steps.add(f"{sop}:{step}")
     return started, steps
 
 
