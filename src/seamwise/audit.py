@@ -152,7 +152,19 @@ def verify(path: str | Path) -> tuple[bool, int, str]:
                     return False, n, f"line {lineno}: chain broken (previous hash mismatch)"
                 if entry.get("seq") != n + 1:
                     return False, n, f"line {lineno}: sequence gap"
-                if entry.get("hash") != _entry_hash(entry):
+                try:
+                    altered = entry.get("hash") != _entry_hash(entry)
+                except RecursionError:
+                    # The parser accepted the line on this runtime (3.12 and later parse 3000
+                    # levels), so the recursion lands in the canonical serialization instead.
+                    return False, n, f"line {lineno}: nested too deeply to hash"
+                except UnicodeEncodeError:
+                    # `json.loads` accepts a lone surrogate escape and the string it produces
+                    # cannot be encoded to UTF-8 -- which is what every digest in this package
+                    # does, `canonical_json` dumping with `ensure_ascii=False` and encoding. The
+                    # line parses, so this is reached while hashing and not while reading.
+                    return False, n, f"line {lineno}: holds text that is not encodable as UTF-8"
+                if altered:
                     return False, n, f"line {lineno}: content altered (hash mismatch)"
                 prev, n = str(entry["hash"]), n + 1
     except (OSError, UnicodeDecodeError) as exc:
