@@ -63,8 +63,12 @@ def _read_index(index: Path) -> list[dict[str, Any]]:
             # 4300-digit conversion limit raises a bare one.
             raise ValidationError(f"index line {n} will not parse: {exc}") from exc
         except RecursionError as exc:
-            # 3.10 and 3.11 raise inside the parser at about 1000 levels; 3.12 and later parse
-            # 3000, and the line is then refused below by its shape.
+            # Measured through `verify` on all four CI runtimes: the deepest index line this
+            # reader accepts is 990 levels on 3.10 and 3.11 and about 9995 on 3.12 and 3.13.
+            # What catches a line past that depends on where the nesting sits, so neither answer
+            # can be assumed: nesting at the root is refused by the shape check below, while
+            # nesting inside `state` leaves the entry a perfectly well-shaped object and lands
+            # here instead.
             raise ValidationError(f"index line {n} is nested too deeply to read") from exc
         if not isinstance(entry, dict):
             raise ValidationError(f"index line {n} is {type(entry).__name__}, not a snapshot object")
@@ -166,12 +170,13 @@ def verify(root: str | Path) -> tuple[bool, int, str]:
         try:
             mismatch = _sha(_canon(e["state"])) != e["digest"]
         except RecursionError:
-            # Written on 6 December on the premise that "the parser accepted the line on this
-            # runtime, so the recursion lands here instead". Measured on 8 December: it does not.
-            # The parser's ceiling is below the serializer's on every runtime measurable here, so
-            # a state that parsed can be hashed, and no test can make this fire. Kept anyway --
-            # both ceilings are C-level stack budgets, not fixed counts, and 3.12 of the four CI
-            # runs could not be measured -- but the premise is recorded as unproven, not asserted.
+            # Unreachable on all four CI runtimes, and that is now a measurement rather than the
+            # gap it was: swept across the boundary with the nesting inside `state`, where the
+            # shape checks cannot intercept it, the deepest state the reader accepts still hashes
+            # on 3.10, 3.11, 3.12 and 3.13. Its twin in `audit.verify` does fire, in a window one
+            # level wide, which is the reason to keep this one: the two differ only by a frame or
+            # two of stack on the way in, and both ceilings are C-level budgets this package does
+            # not control. So it stays, with no test able to reach it on these four.
             return False, i, f"snapshot {i}: state is nested too deeply to hash"
         if mismatch:
             return False, i, f"snapshot {i}: data does not match its digest"

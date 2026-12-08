@@ -39,8 +39,12 @@ def _entry_from_line(line: str, where: str) -> dict[str, Any]:
         # conversion limit raises a bare one (its CVE-2020-10735 mitigation).
         raise ValidationError(f"{where}: not valid JSON ({exc})") from exc
     except RecursionError as exc:
-        # 3.10 and 3.11 raise inside the parser at about 1000 levels; 3.12 and later parse 3000 and
-        # the recursion lands when the entry is hashed instead, which `verify` answers separately.
+        # Measured through `verify` on all four CI runtimes, by sweeping the boundary rather than
+        # picking one depth: the deepest line this reader accepts is 991 levels on 3.10 and 3.11
+        # and about 9996 on 3.12 and 3.13. Past that the parser raises here. Just below it the
+        # entry still has to be hashed, and on 3.10 and 3.11 that is where the stack runs out --
+        # a one-level window `verify` answers separately. Picking a single deep value measures
+        # neither: 2000 levels is refused here on 3.10 and accepted on 3.13.
         raise ValidationError(f"{where}: nested too deeply to read") from exc
     if not isinstance(entry, dict):
         raise ValidationError(f"{where}: {type(entry).__name__}, not a log entry object")
@@ -205,15 +209,15 @@ def verify(path: str | Path) -> tuple[bool, int, str]:
                 try:
                     altered = entry.get("hash") != _entry_hash(entry)
                 except RecursionError:
-                    # Kept as a belt, and what was measured says so rather than claiming it
-                    # fires: on 3.10 and 3.11 the parser refuses about 1000 levels, so an entry
-                    # never reaches here; on 3.13 the parser's own ceiling is 9998 and
-                    # `canonical_json` still succeeds at it, and calling from a stack already
-                    # hundreds of frames deep did not invert the two. So no input that gets past
-                    # the read above can reach this branch on any runtime measured here -- which
-                    # is three of the four CI runs, 3.12 not among them. Both ceilings are C-level
-                    # budgets rather than counts of Python frames, so the order between them is
-                    # not something this package controls.
+                    # This fires, and the 8 December note that said it could not was measuring the
+                    # wrong depth. Swept across the boundary on all four CI runtimes: on 3.10 and
+                    # 3.11 a line nested to 991 levels is read fine and raises here, one level
+                    # below where the reader starts refusing -- a window exactly one level wide,
+                    # because the two ceilings are C-level stack budgets a couple of frames apart
+                    # rather than counts of Python frames. On 3.12 and 3.13 the window is empty:
+                    # the deepest line the reader accepts still hashes. The earlier probe used
+                    # 2000 levels, which on 3.10 never gets past the read and on 3.13 is nowhere
+                    # near the ceiling, so it exercised neither side.
                     return False, n, f"line {lineno}: nested too deeply to hash"
                 if altered:
                     return False, n, f"line {lineno}: content altered (hash mismatch)"
