@@ -292,6 +292,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
   recorded as such: `run` unions these keys with the steps read from the log, and the log is the
   evidence, so a corrupted cache made a session repeat a step it had already recorded rather than skip
   one it had not.
+- **The documented CLI exit codes hold for every malformed input.** The command line documents its
+  exit codes as stable — 0 ok, 2 invalid input, 3 rule set integrity, 4 forbidden — and `main` maps
+  only `ValidationError`, the two framework errors and `OSError` onto one of them. Three
+  malformations escaped as a traceback and an exit code outside the contract: a path holding a NUL
+  byte and an integer literal above CPython's 4300-digit limit, both bare `ValueError`s that
+  `json.JSONDecodeError` does not cover, and nesting deeper than the parser's stack as a
+  `RecursionError` on 3.10 and 3.11. This is the front door for `seamwise size` and
+  `seamwise export --input`, so it is the boundary a person hits by mistyping a path or pointing the
+  command at a file another system produced. A missing file and a directory were already exit 2
+  through the io branch and stay there.
 
 ### Added
 
