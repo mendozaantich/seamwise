@@ -4,9 +4,11 @@
 
 Each test passes one malformation through one of those four -- the verifier, the writer's tail,
 the CSV twin and the resume path -- and asserts the invariant rather than one runtime's answer:
-nothing untyped escapes. The answer itself is version-dependent in one case, deep nesting, which
-the parser refuses on 3.10 and 3.11 and which reaches the hash on 3.12 and later; a test demanding
-either one of those answers would fail on half the matrix CI runs.
+nothing untyped escapes. The answer itself is version-dependent in one case, deep nesting, where
+what catches a line depends on the runtime and on how deep it is: the reader stops accepting at
+991 levels on 3.10 and 3.11 and at about 9996 on 3.12 and 3.13, and just below that boundary the
+entry has still to be hashed, which on 3.10 and 3.11 is where the stack runs out. A test demanding
+one of those answers would fail on half the matrix CI runs, so the invariant is what is asserted.
 """
 
 import contextlib
@@ -242,3 +244,78 @@ def test_a_valid_log_still_verifies_and_still_resumes(tmp_path):
     started, steps = _read_log(path)
     assert started is None and steps == {"SOP-01:1", "SOP-01:2", "SOP-01:3"}
     assert len(read_entries(path)) == 3
+
+
+def _parser_ceiling() -> int:
+    """Deepest nesting `json.loads` accepts on this runtime, by doubling then bisecting.
+
+    No file is written, so it is cheap, and it is used only to place the window the test below
+    sweeps through `verify`. The boundary that matters sits a frame or two lower and moves with
+    the call stack, which is exactly why the window is swept instead of a depth being picked.
+    """
+
+    def accepts(levels: int) -> bool:
+        try:
+            json.loads(_nested(levels))
+        except RecursionError:
+            return False
+        return True
+
+    lo = hi = 1
+    while accepts(hi):
+        lo, hi = hi, hi * 2
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if accepts(mid):
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def _log_with_deep_last_line(root, depth: int):
+    """A two-entry log whose last line is a well-chained entry nested `depth` levels deep.
+
+    The `prev` and the `seq` have to be right: without them `verify` answers at the chain check
+    and never asks for the hash, which is how an earlier probe of this reported that the guard
+    could not be reached. The asserts are on the fixture, not on the result.
+    """
+    log = AuditLog(root / "audit.jsonl")
+    log.append("step", sop="SOP-01", step=1, actor="ana")
+    log.append("step", sop="SOP-01", step=2, actor="ana")
+    lines = log.path.read_text(encoding="utf-8").splitlines()
+    first = json.loads(lines[0])
+    line = f'{{"seq": 2, "prev": "{first["hash"]}", "detail": {_nested(depth)}}}'
+    assert f'"prev": "{first["hash"]}"' in line
+    assert '"seq": 2' in line
+    log.path.write_text(lines[0] + "\n" + line + "\n", encoding="utf-8")
+    return log.path
+
+
+def test_nothing_untyped_escapes_verify_across_the_whole_nesting_boundary(tmp_path):
+    """Sweeps the boundary instead of picking a depth, which is what makes the guard reachable.
+
+    Measured on all four CI runtimes: on 3.10 and 3.11 a line nested to 991 levels is read fine
+    and then raises where it is hashed, one level below where the reader starts refusing, so the
+    hashing guard fires in a window exactly one level wide. On 3.12 and 3.13 that window is empty
+    -- the deepest line the reader accepts still hashes. Both are correct answers and neither can
+    be asserted across the matrix, so what is asserted is that `verify` answers every depth in the
+    window by name, never by raising. Any other exception propagates, which is the assertion.
+    """
+    ceiling = _parser_ceiling()
+    answers = set()
+    for depth in range(ceiling - 6, ceiling + 2):
+        path = _log_with_deep_last_line(tmp_path / f"d{depth}", depth)
+        ok, _, msg = verify(path)
+        assert ok is False
+        if "nested too deeply to read" in msg:
+            answers.add("read")
+        elif "nested too deeply to hash" in msg:
+            answers.add("hash")
+        elif "hash mismatch" in msg:
+            answers.add("hashed")
+        else:
+            raise AssertionError(f"depth {depth}: unexpected answer {msg!r}")
+    # Both ends of the window have to be exercised, or the sweep moved off the boundary and the
+    # run proves nothing. The middle answer, "hash", is the version-dependent one.
+    assert {"read", "hashed"} <= answers, answers
