@@ -16,9 +16,34 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .errors import ValidationError
 from .ruleset import canonical_json
 
 GENESIS = "0" * 64
+
+
+def _entry_from_line(line: str, where: str) -> dict[str, Any]:
+    """One line of the log as an entry object, or a `ValidationError` naming where it came from.
+
+    This is the one place a log line becomes an entry. The log is a JSON Lines file that whoever
+    holds it can rewrite, so a line that will not parse, parses to something that is not an object,
+    or is nested too deeply is refused by name -- not as a `json.JSONDecodeError`, a bare
+    `ValueError`, a `RecursionError` or an `AttributeError`, none of which a caller can tell apart
+    from a bug in this module.
+    """
+    try:
+        entry: Any = json.loads(line)
+    except ValueError as exc:
+        # `ValueError`, not `json.JSONDecodeError`: an integer literal above CPython's 4300-digit
+        # conversion limit raises a bare one (its CVE-2020-10735 mitigation).
+        raise ValidationError(f"{where}: not valid JSON ({exc})") from exc
+    except RecursionError as exc:
+        # 3.10 and 3.11 raise inside the parser at about 1000 levels; 3.12 and later parse 3000 and
+        # the recursion lands when the entry is hashed instead, which `verify` answers separately.
+        raise ValidationError(f"{where}: nested too deeply to read") from exc
+    if not isinstance(entry, dict):
+        raise ValidationError(f"{where}: {type(entry).__name__}, not a log entry object")
+    return entry
 
 
 def _entry_hash(entry: dict[str, Any]) -> str:
@@ -97,21 +122,41 @@ class AuditLog:
 
 
 def verify(path: str | Path) -> tuple[bool, int, str]:
-    """Returns (ok, entries_checked, message)."""
+    """(ok, entries checked, message).
+
+    Answers; it does not raise on the log it is judging. This is a file somebody else holds, so a
+    verifier that throws cannot be called on the input it exists to judge -- and the traceback is
+    itself something to hand whoever sent the file. `selfaudit` turns this answer into a finding
+    read as "audit log hash chain: ok", so a log that is absent, unreadable or not a log at all is
+    reported as such rather than escaping as an `OSError` or an `AttributeError`.
+    """
+    log = Path(path)
+    if not log.is_file():
+        # A log that is not there is not an intact log. `is_file` answers False for a directory
+        # and for a path holding a NUL byte, so both arrive here instead of as an `OSError` or a
+        # bare `ValueError` from deeper down.
+        return False, 0, f"no audit log at {log}"
     prev, n = GENESIS, 0
-    with Path(path).open(encoding="utf-8") as fh:
-        for lineno, line in enumerate(fh, start=1):
-            if not line.strip():
-                continue
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
-                return False, n, f"line {lineno}: not valid JSON"
-            if entry.get("prev") != prev:
-                return False, n, f"line {lineno}: chain broken (previous hash mismatch)"
-            if entry.get("seq") != n + 1:
-                return False, n, f"line {lineno}: sequence gap"
-            if entry.get("hash") != _entry_hash(entry):
-                return False, n, f"line {lineno}: content altered (hash mismatch)"
-            prev, n = entry["hash"], n + 1
+    try:
+        with log.open(encoding="utf-8") as fh:
+            for lineno, line in enumerate(fh, start=1):
+                if not line.strip():
+                    # A blank line holds no entry, and skipping it cannot hide a removed one: the
+                    # next entry's `prev` would no longer match, reported below as a broken chain.
+                    continue
+                try:
+                    entry = _entry_from_line(line, f"line {lineno}")
+                except ValidationError as exc:
+                    return False, n, str(exc)
+                if entry.get("prev") != prev:
+                    return False, n, f"line {lineno}: chain broken (previous hash mismatch)"
+                if entry.get("seq") != n + 1:
+                    return False, n, f"line {lineno}: sequence gap"
+                if entry.get("hash") != _entry_hash(entry):
+                    return False, n, f"line {lineno}: content altered (hash mismatch)"
+                prev, n = str(entry["hash"]), n + 1
+    except (OSError, UnicodeDecodeError) as exc:
+        # The file is decoded lazily as it is read, so a log saved in the machine's local encoding
+        # raises here and not at `open`.
+        return False, n, f"cannot read audit log {log}: {exc}"
     return True, n, f"{n} entries verified; final hash {prev}"
