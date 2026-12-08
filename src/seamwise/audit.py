@@ -205,8 +205,15 @@ def verify(path: str | Path) -> tuple[bool, int, str]:
                 try:
                     altered = entry.get("hash") != _entry_hash(entry)
                 except RecursionError:
-                    # The parser accepted the line on this runtime (3.12 and later parse 3000
-                    # levels), so the recursion lands in the canonical serialization instead.
+                    # Kept as a belt, and what was measured says so rather than claiming it
+                    # fires: on 3.10 and 3.11 the parser refuses about 1000 levels, so an entry
+                    # never reaches here; on 3.13 the parser's own ceiling is 9998 and
+                    # `canonical_json` still succeeds at it, and calling from a stack already
+                    # hundreds of frames deep did not invert the two. So no input that gets past
+                    # the read above can reach this branch on any runtime measured here -- which
+                    # is three of the four CI runs, 3.12 not among them. Both ceilings are C-level
+                    # budgets rather than counts of Python frames, so the order between them is
+                    # not something this package controls.
                     return False, n, f"line {lineno}: nested too deeply to hash"
                 if altered:
                     return False, n, f"line {lineno}: content altered (hash mismatch)"

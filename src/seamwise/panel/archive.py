@@ -166,7 +166,12 @@ def verify(root: str | Path) -> tuple[bool, int, str]:
         try:
             mismatch = _sha(_canon(e["state"])) != e["digest"]
         except RecursionError:
-            # The parser accepted the line on this runtime, so the recursion lands here instead.
+            # Written on 6 December on the premise that "the parser accepted the line on this
+            # runtime, so the recursion lands here instead". Measured on 8 December: it does not.
+            # The parser's ceiling is below the serializer's on every runtime measurable here, so
+            # a state that parsed can be hashed, and no test can make this fire. Kept anyway --
+            # both ceilings are C-level stack budgets, not fixed counts, and 3.12 of the four CI
+            # runs could not be measured -- but the premise is recorded as unproven, not asserted.
             return False, i, f"snapshot {i}: state is nested too deeply to hash"
         if mismatch:
             return False, i, f"snapshot {i}: data does not match its digest"
