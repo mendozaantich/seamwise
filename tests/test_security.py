@@ -277,6 +277,19 @@ def test_a_seal_file_that_does_not_parse_is_a_validation_error(tmp_path):
         seal.load_seal(tmp_path / "missing.json")
 
 
+@pytest.mark.parametrize("anchors", [5, None, "x", {"a": 1}])
+def test_a_seal_whose_anchors_are_not_a_list_is_refused(tmp_path, keys, anchors, capsys):
+    """Anchors are outside the signature, so a change to them keeps the seal valid. A number or null
+    made `seal verify` raise `TypeError` on `len`; a string or an object was counted by its length."""
+    path = tmp_path / "audit.jsonl"
+    _log(path)
+    f = tmp_path / "seal.json"
+    f.write_text(json.dumps(dict(seal.sign(path, keys[0]), anchors=anchors)), encoding="utf-8")
+    with pytest.raises(ValidationError):
+        seal.load_seal(f)
+    assert cli(["seal", "verify", str(path), "--seal", str(f)]) == 2  # the validation exit code
+
+
 # ---- RFC 3161 -------------------------------------------------------------------------------------------
 def test_time_stamp_request_carries_the_head(tmp_path, keys):
     path = tmp_path / "audit.jsonl"

@@ -181,6 +181,11 @@ def load_seal(path: str | Path) -> dict[str, Any]:
         raise ValidationError(f"{path}: not readable as a seal ({type(exc).__name__})") from exc
     if not isinstance(data, dict) or data.get("format") != SEAL_FORMAT:
         raise ValidationError("not a Seamwise seal")
+    if not isinstance(data.get("anchors", []), list):
+        # Anchors sit outside the signed part, so anybody holding the file can change them without
+        # touching the signature. A number or null made `seal verify` raise on `len`; a string or an
+        # object was counted by its length; `record-tsr` appends to it.
+        raise ValidationError(f"{path}: a seal's anchors must be a list")
     return data
 
 
