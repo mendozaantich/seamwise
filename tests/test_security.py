@@ -256,6 +256,27 @@ def test_a_seal_entry_count_outside_its_domain_is_answered_not_raised_or_coerced
     assert not chk.ok and "sealed head" in chk.message
 
 
+def test_a_seal_file_that_does_not_parse_is_a_validation_error(tmp_path):
+    """`load_seal` read with `json.loads(read_text())`, so a seal file somebody sent left it as
+    `UnicodeDecodeError`, `JSONDecodeError`, `RecursionError` or a bare `ValueError`."""
+    files = {
+        "not UTF-8": b"\xff{}",
+        "broken JSON": b"{",
+        "integer past the 4300-digit limit": b'{"format":"seamwise-seal-1","entries":' + b"9" * 5000 + b"}",
+        # deep enough for every interpreter: 3.10 and 3.11 give out near 1000, 3.12+ much deeper
+        "nested past the parser's stack": b"[" * 100_000 + b"]" * 100_000,
+    }
+    for data in files.values():
+        f = tmp_path / "seal.json"
+        f.write_bytes(data)
+        with pytest.raises(ValidationError, match="seal"):
+            seal.load_seal(f)
+    with pytest.raises(ValidationError):
+        seal.load_seal("a\0b.json")
+    with pytest.raises(FileNotFoundError):  # stays an OSError: the CLI maps it to io
+        seal.load_seal(tmp_path / "missing.json")
+
+
 # ---- RFC 3161 -------------------------------------------------------------------------------------------
 def test_time_stamp_request_carries_the_head(tmp_path, keys):
     path = tmp_path / "audit.jsonl"

@@ -164,7 +164,21 @@ def write_seal(target: str | Path, seal: dict[str, Any]) -> Path:
 
 
 def load_seal(path: str | Path) -> dict[str, Any]:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    """Read a seal file, which is something somebody sends: every way it can fail to parse is a
+    `ValidationError` naming it. Bytes that are not UTF-8, broken JSON and an integer literal past
+    CPython's 4300-digit limit are `ValueError` subclasses; nesting that exhausts the parser's stack
+    is a `RecursionError`, which is not; and a path holding a NUL byte is a bare `ValueError` from
+    the read. A missing file stays `OSError`, which the command line maps to its io exit code."""
+    try:
+        raw = Path(path).read_bytes()
+    except ValueError as exc:
+        raise ValidationError(f"not a usable seal path: {exc}") from exc
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except RecursionError as exc:
+        raise ValidationError(f"{path}: seal is nested too deeply to read") from exc
+    except ValueError as exc:
+        raise ValidationError(f"{path}: not readable as a seal ({type(exc).__name__})") from exc
     if not isinstance(data, dict) or data.get("format") != SEAL_FORMAT:
         raise ValidationError("not a Seamwise seal")
     return data
