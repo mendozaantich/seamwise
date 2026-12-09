@@ -58,13 +58,9 @@ def generate_keys(out_dir: str | Path, name: str = "seamwise-seal") -> tuple[Pat
     priv_path, pub_path = out / f"{name}.key", out / f"{name}.pub"
     if priv_path.exists():
         raise ValidationError(f"{priv_path} already exists; refusing to overwrite a key")
+    passphrase = _passphrase()
     key = ed25519.Ed25519PrivateKey.generate()
-    passphrase = os.environ.get(PASSPHRASE_ENV)
-    enc = (
-        serialization.BestAvailableEncryption(passphrase.encode("utf-8"))
-        if passphrase
-        else serialization.NoEncryption()
-    )
+    enc = serialization.BestAvailableEncryption(passphrase) if passphrase else serialization.NoEncryption()
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, enc)
     fd = os.open(priv_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as fh:
@@ -75,12 +71,43 @@ def generate_keys(out_dir: str | Path, name: str = "seamwise-seal") -> tuple[Pat
     return priv_path, pub_path
 
 
+def _passphrase() -> bytes | None:
+    passphrase = os.environ.get(PASSPHRASE_ENV)
+    if not passphrase:
+        return None
+    try:
+        return passphrase.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        # An environment variable holding bytes that are not valid in the locale reaches Python as
+        # lone surrogates, which UTF-8 refuses. The value is a secret, so it is not echoed.
+        raise ValidationError(f"{PASSPHRASE_ENV} is not valid text and cannot be used as a passphrase") from exc
+
+
+def _read_pem(path: str | Path, what: str, parse: Any) -> Any:
+    """Parse a key file somebody handed over, so that every way it can be wrong is one error.
+
+    `cryptography` answers a malformed key with three unrelated exceptions -- `ValueError` for bytes
+    that are not PEM or a wrong passphrase, `TypeError` for a passphrase that is missing or not
+    needed, and `UnsupportedAlgorithm`, which subclasses neither, for a key type it does not know.
+    A caller could not tell any of them from a fault in this module. A missing file and a directory
+    stay `OSError`, which the command line already maps to its io exit code; a path holding a NUL
+    byte raises a bare `ValueError` instead, so it is caught here with the rest."""
+    from cryptography.exceptions import UnsupportedAlgorithm
+
+    try:
+        raw = Path(path).read_bytes()
+    except ValueError as exc:
+        raise ValidationError(f"not a usable {what} path: {exc}") from exc
+    try:
+        return parse(raw)
+    except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
+        raise ValidationError(f"{path}: not a usable {what} ({exc})") from exc
+
+
 def _load_private(path: str | Path) -> Any:
     serialization, ed25519 = _crypto()
-    passphrase = os.environ.get(PASSPHRASE_ENV)
-    key = serialization.load_pem_private_key(
-        Path(path).read_bytes(), password=passphrase.encode("utf-8") if passphrase else None
-    )
+    passphrase = _passphrase()
+    key = _read_pem(path, "private key", lambda raw: serialization.load_pem_private_key(raw, password=passphrase))
     if not isinstance(key, ed25519.Ed25519PrivateKey):
         raise ValidationError("seal keys must be Ed25519")
     return key
@@ -94,7 +121,7 @@ def _public_raw(public_key: Any) -> bytes:
 
 def _load_public(path: str | Path) -> Any:
     serialization, ed25519 = _crypto()
-    key = serialization.load_pem_public_key(Path(path).read_bytes())
+    key = _read_pem(path, "public key", serialization.load_pem_public_key)
     if not isinstance(key, ed25519.Ed25519PublicKey):
         raise ValidationError("seal keys must be Ed25519")
     return key

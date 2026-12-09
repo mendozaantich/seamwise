@@ -135,6 +135,79 @@ def test_passphrase_protected_key(tmp_path, monkeypatch):
     assert seal.verify(path, seal.sign(path, priv), trusted=pub).ok
 
 
+def _key_files(tmp_path):
+    """Every way a key file somebody hands over can be wrong, each written next to the others."""
+    from cryptography.hazmat.primitives import serialization as ser
+
+    k = ed25519.Ed25519PrivateKey.generate()
+    oid, unknown = bytes.fromhex("06032b6570"), bytes.fromhex("06032b6579")  # Ed25519, then 1.3.101.121
+    der = k.private_bytes(ser.Encoding.DER, ser.PrivateFormat.PKCS8, ser.NoEncryption())
+    pub_der = k.public_key().public_bytes(ser.Encoding.DER, ser.PublicFormat.SubjectPublicKeyInfo)
+    assert oid in der and oid in pub_der  # the substitution below must take
+
+    def pem(label, body):
+        return b"-----BEGIN " + label + b"-----\n" + base64.encodebytes(body) + b"-----END " + label + b"-----\n"
+
+    files = {
+        "empty": b"",
+        "garbage": b"hello",
+        "bad base64 inside the armor": b"-----BEGIN PRIVATE KEY-----\n!!!!\n-----END PRIVATE KEY-----\n",
+        "not UTF-8": b"\xff\xfe\x00junk",
+        "DER, not PEM": der,
+        "unknown key type (UnsupportedAlgorithm)": pem(b"PRIVATE KEY", der.replace(oid, unknown)),
+        "unknown public key type": pem(b"PUBLIC KEY", pub_der.replace(oid, unknown)),
+    }
+    out = {}
+    for i, (name, data) in enumerate(files.items()):
+        out[name] = tmp_path / f"bad{i}.pem"
+        out[name].write_bytes(data)
+    out["encrypted"] = tmp_path / "enc.key"
+    out["encrypted"].write_bytes(
+        k.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.BestAvailableEncryption(b"pw"))
+    )
+    out["plain"] = tmp_path / "plain.key"
+    out["plain"].write_bytes(k.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8, ser.NoEncryption()))
+    return out
+
+
+def test_a_malformed_key_file_is_a_validation_error(tmp_path, keys, monkeypatch):
+    """`cryptography` answers a bad key with `ValueError`, `TypeError` or `UnsupportedAlgorithm`,
+    which subclasses neither; all three, and a NUL in the path, used to leave `sign` and `verify`
+    untyped. Signing reads the private key and verifying against a trusted key reads the public one."""
+    path = tmp_path / "audit.jsonl"
+    _log(path)
+    s = seal.sign(path, keys[0])
+    files = _key_files(tmp_path)
+    monkeypatch.delenv(seal.PASSPHRASE_ENV, raising=False)
+    bad = [v for k, v in files.items() if k not in ("encrypted", "plain")]
+    for f in [*bad, keys[1], "a\0b.key"]:  # a public key where the private one goes, too
+        with pytest.raises(ValidationError):
+            seal.sign(path, f)
+    for f in [*bad, keys[0], "a\0b.pub"]:  # and the other way round
+        with pytest.raises(ValidationError):
+            seal.verify(path, s, trusted=f)
+    with pytest.raises(ValidationError):  # encrypted, and no passphrase set
+        seal.sign(path, files["encrypted"])
+    monkeypatch.setenv(seal.PASSPHRASE_ENV, "wrong")
+    with pytest.raises(ValidationError):
+        seal.sign(path, files["encrypted"])
+    with pytest.raises(ValidationError):  # a passphrase set for a key that is not encrypted
+        seal.sign(path, files["plain"])
+    monkeypatch.setenv(seal.PASSPHRASE_ENV, "pw")
+    assert seal.sign(path, files["encrypted"])["entries"] == 3  # the fixture itself is sound
+    with pytest.raises(FileNotFoundError):  # a missing file stays an OSError: the CLI maps it to io
+        seal.sign(path, tmp_path / "missing.key")
+
+
+def test_a_passphrase_that_is_not_text_is_refused_without_echoing_it(tmp_path, monkeypatch):
+    # Bytes in the environment that are not valid in the locale reach Python as lone surrogates.
+    monkeypatch.setenv(seal.PASSPHRASE_ENV, "s3cr\udc80t")
+    with pytest.raises(ValidationError) as exc:
+        seal.generate_keys(tmp_path / "k")
+    assert "s3cr" not in str(exc.value)
+    assert not (tmp_path / "k" / "seamwise-seal.key").exists()  # refused before anything is written
+
+
 # ---- RFC 3161 -------------------------------------------------------------------------------------------
 def test_time_stamp_request_carries_the_head(tmp_path, keys):
     path = tmp_path / "audit.jsonl"
