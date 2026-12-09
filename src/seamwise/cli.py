@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Jorge R. Mendoza A.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Command-line interface. JSON in, JSON out; exit codes are stable and documented:
-0 ok · 2 invalid input · 3 rule set integrity failure · 4 forbidden by a framework rule."""
+0 ok · 2 invalid input · 3 rule set integrity failure · 4 forbidden by a framework rule ·
+5 verification failed · 6 a panel extension (third-party code) failed."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from . import FRAMEWORK_VERSION, __version__, exporting
-from .errors import RulesetIntegrityError, RuleViolation, ValidationError
+from .errors import ExtensionError, RulesetIntegrityError, RuleViolation, ValidationError
 from .ruleset import Ruleset, canonical
 from .serialization import input_from_dict, result_to_dict
 from .sizing import size
@@ -575,6 +576,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     except RuleViolation as exc:
         code, error = 4, "rule_violation"
         print(json.dumps({"error": "rule_violation", "detail": str(exc)}), file=sys.stderr)
+    except ExtensionError as exc:
+        code, error = 6, "extension"
+        cause = exc.__cause__
+        print(
+            json.dumps(
+                {"error": "extension", "extension": exc.extension, "detail": str(exc), "cause": type(cause).__name__}
+            ),
+            file=sys.stderr,
+        )
     except OSError as exc:
         code, error = 2, "io"
         print(json.dumps({"error": "io", "detail": str(exc)}), file=sys.stderr)
