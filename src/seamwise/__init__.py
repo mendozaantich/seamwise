@@ -16,7 +16,14 @@ from __future__ import annotations
 from .audit import verify as verify_audit_log
 from .calibration import CalibratedTable, calibrate
 from .collision import CollisionAssessment, Interference, Outcome, Wave, assess_all, assess_pair, find_clusters
-from .errors import OverrideNotAuthorized, RulesetIntegrityError, RuleViolation, SeamwiseError, ValidationError
+from .errors import (
+    ExtensionError,
+    OverrideNotAuthorized,
+    RulesetIntegrityError,
+    RuleViolation,
+    SeamwiseError,
+    ValidationError,
+)
 from .hybrid import HybridRecord, PreventionAnswer, open_hybrid, reclassify
 from .matrices import cause_effect_rank, impact_decays, wave_state
 from .model import (
@@ -54,6 +61,7 @@ __all__ = [
     "CollisionAssessment",
     "Congruence",
     "Criticality",
+    "ExtensionError",
     "HybridRecord",
     "Interference",
     "Measure",

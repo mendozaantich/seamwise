@@ -10,7 +10,7 @@ from dataclasses import replace
 
 import pytest
 
-from seamwise import ValidationError
+from seamwise import ExtensionError, SeamwiseError, ValidationError
 from seamwise.cli import main as cli
 from seamwise.panel import Theme, counterexample_states, render_focus, render_panel, running_case_states
 from seamwise.panel.archive import PanelArchive, verify
@@ -127,8 +127,11 @@ def test_extensions_are_sanitized_and_read_only():
             data["gauges"][0]["effective"] = 1  # read-only view: must fail
             return ""
 
-    with pytest.raises(TypeError):
+    # Contract changed on 2026-12-09: the read-only view still refuses the write, but what reaches
+    # the caller is an `ExtensionError` carrying the original `TypeError` as its cause.
+    with pytest.raises(ExtensionError) as exc:
         apply_extensions(s, [Mutator()])
+    assert isinstance(exc.value.__cause__, TypeError) and exc.value.extension == "m"
     with pytest.raises(ValidationError):
         apply_extensions(s, [object()])
 
@@ -552,6 +555,47 @@ def test_an_extension_name_that_cannot_be_encoded_is_refused():
     s = running_case_states("en")[-1]
     with pytest.raises(ValidationError, match="name contains"):
         apply_extensions(s, [_Returns("<rect/>", name="\ud800")])
+
+
+class _Raises:
+    name = "boom"
+
+    def __init__(self, exc):
+        self.exc = exc
+
+    def render(self, data, width, height):
+        raise self.exc
+
+
+@pytest.mark.parametrize(
+    "exc", [KeyError("gates"), RuntimeError("down"), RecursionError("deep"), ValueError("x")], ids=type
+)
+def test_what_an_extension_raises_is_typed_at_the_boundary_and_keeps_its_cause(exc):
+    """A `KeyError` from a plug-in used to leave seamwise looking exactly like one from seamwise."""
+    s = running_case_states("en")[-1]
+    with pytest.raises(ExtensionError) as caught:
+        apply_extensions(s, [_Raises(exc)])
+    assert caught.value.__cause__ is exc and caught.value.extension == "boom"
+    assert isinstance(caught.value, SeamwiseError) and not isinstance(caught.value, ValidationError)
+    assert type(exc).__name__ in str(caught.value)
+
+
+def test_an_interrupt_inside_an_extension_is_not_swallowed():
+    s = running_case_states("en")[-1]
+    with pytest.raises(KeyboardInterrupt):
+        apply_extensions(s, [_Raises(KeyboardInterrupt())])
+
+
+def test_a_failing_extension_has_its_own_exit_code(tmp_path, monkeypatch, capsys):
+    from seamwise.panel import extensions
+
+    def broken(self, data, width, height):
+        raise KeyError("gates")
+
+    monkeypatch.setattr(extensions.KpiChip, "render", broken)
+    assert cli(["panel", "render", "--stage", "8", "--demo-extension", "--out", str(tmp_path / "p")]) == 6
+    err = json.loads(capsys.readouterr().err.strip().splitlines()[-1])
+    assert err["error"] == "extension" and err["cause"] == "KeyError" and err["extension"] == "collisions"
 
 
 def test_writing_the_tree_back_out_from_a_deep_stack_is_a_typed_error():

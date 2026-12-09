@@ -21,7 +21,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
-from ..errors import ValidationError
+from ..errors import ExtensionError, ValidationError
 from ..serialization import encodable
 from .state import ExtensionBlock, PanelState
 
@@ -116,7 +116,16 @@ def apply_extensions(state: PanelState, extensions: Iterable[PanelExtension]) ->
         name = str(ext.name)
         if not encodable(name):
             raise ValidationError("extension name contains a character that cannot be encoded")
-        blocks.append(ExtensionBlock(name, sanitize(ext.render(data, SLOT_W, SLOT_H))))
+        try:
+            out = ext.render(data, SLOT_W, SLOT_H)
+        except MemoryError:
+            raise  # a condition of the process, not of the extension: wrapping it would misattribute it
+        except Exception as exc:
+            # Third-party code: whatever it raises is typed at the boundary, with the original chained
+            # as the cause. That includes the `TypeError` an extension gets for writing to the
+            # read-only view. `KeyboardInterrupt` and `SystemExit` are not `Exception` and pass.
+            raise ExtensionError(name, exc) from exc
+        blocks.append(ExtensionBlock(name, sanitize(out)))
     return replace(state, extensions=tuple(blocks))
 
 
