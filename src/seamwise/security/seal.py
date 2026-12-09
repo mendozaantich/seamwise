@@ -201,8 +201,14 @@ def verify(target: str | Path, seal: dict[str, Any], trusted: str | Path | None 
         trusted_ok = True
     if seal.get("target") != chain.kind:
         return SealCheck(False, f"seal is for a {seal.get('target')}, target is a {chain.kind}")
-    n = int(seal["entries"])
-    if n > chain.entries or chain.heads[n - 1] != seal["head"]:
+    n = seal.get("entries")
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        # `sign` only ever writes a positive int. The count used to go through `int()`, which raised
+        # on a missing, null, non-numeric or NaN count and quietly coerced "2", True and 2.9; and a
+        # count of 0 or below indexed the chain from its end, so a seal over "0 entries" whose head
+        # was the chain's last one verified as valid.
+        return SealCheck(False, "seal does not name a positive entry count")
+    if n > chain.entries or chain.heads[n - 1] != seal.get("head"):
         return SealCheck(False, "chain no longer contains the sealed head: it was rewritten or truncated")
     extra = chain.entries - n
     msg = f"seal valid: {n} entries sealed by key {seal['key_id']}"

@@ -208,6 +208,54 @@ def test_a_passphrase_that_is_not_text_is_refused_without_echoing_it(tmp_path, m
     assert not (tmp_path / "k" / "seamwise-seal.key").exists()  # refused before anything is written
 
 
+def _self_signed(s, **fields):
+    """A seal re-signed with a key of its own: the signature verifies, so whatever it carries
+    reaches the checks after it. Without a trusted key, that is anybody's seal."""
+    from cryptography.hazmat.primitives import serialization as ser
+
+    k = ed25519.Ed25519PrivateKey.generate()
+    raw = k.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
+    d = {key: v for key, v in s.items() if key not in ("signature", "anchors")}
+    d.update(public_key=base64.b64encode(raw).decode(), key_id=seal.key_id(raw))
+    for key, v in fields.items():
+        if v is KeyError:
+            d.pop(key)
+        else:
+            d[key] = v
+    d["signature"] = base64.b64encode(k.sign(seal._signed_part(d))).decode()
+    d["anchors"] = []
+    return d
+
+
+def test_a_seal_entry_count_outside_its_domain_is_answered_not_raised_or_coerced(tmp_path, keys):
+    """`int(seal["entries"])` raised on a missing, null, non-numeric or NaN count, coerced "2", True
+    and 2.9, and let 0 or a negative count index the chain from its end: a seal over "0 entries"
+    whose head was the chain's last verified as valid."""
+    path = tmp_path / "audit.jsonl"
+    _log(path)
+    s = seal.sign(path, keys[0])
+    heads = seal.read_chain(path).heads
+    assert seal.verify(path, _self_signed(s)).ok  # the re-signing itself is sound
+    cases = {
+        "missing": {"entries": KeyError},
+        "null": {"entries": None},
+        "text": {"entries": "abc"},
+        "NaN": {"entries": float("nan")},
+        "list": {"entries": [2]},
+        "far below zero": {"entries": -99},
+        "numeric text": {"entries": "2", "head": heads[1]},
+        "bool": {"entries": True, "head": heads[0]},
+        "float": {"entries": 2.9, "head": heads[1]},
+        "zero, with the last head": {"entries": 0, "head": heads[-1]},
+        "minus one, with the one before": {"entries": -1, "head": heads[-2]},
+    }
+    for name, change in cases.items():
+        chk = seal.verify(path, _self_signed(s, **change))
+        assert not chk.ok, name
+    chk = seal.verify(path, _self_signed(s, head=KeyError))
+    assert not chk.ok and "sealed head" in chk.message
+
+
 # ---- RFC 3161 -------------------------------------------------------------------------------------------
 def test_time_stamp_request_carries_the_head(tmp_path, keys):
     path = tmp_path / "audit.jsonl"
