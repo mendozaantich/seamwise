@@ -9,7 +9,8 @@ Extensions add readings (KPIs, projections, links to other systems) without touc
 * their SVG is sanitized to an allow-list of drawing elements (no scripts, links or external refs);
 * their output is part of the snapshot digest, so an archived sheet records what was shown.
 
-Third-party packages register extensions under the entry-point group ``seamwise.panel_extensions``."""
+Third-party packages register extensions under the entry-point group ``seamwise.panel_extensions``; one
+loads only if a sealed audit log authorizes it at its current fingerprint (``panel.trust``)."""
 
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
@@ -129,16 +131,18 @@ def apply_extensions(state: PanelState, extensions: Iterable[PanelExtension]) ->
     return replace(state, extensions=tuple(blocks))
 
 
-def load_entry_points() -> list[PanelExtension]:
-    from importlib.metadata import entry_points
+def load_entry_points(
+    log: str | Path, trusted: str | Path, seal_file: str | Path | None = None
+) -> list[PanelExtension]:
+    """The installed extensions a sealed audit log authorizes, at the fingerprint it authorized.
 
-    out: list[PanelExtension] = []
-    for ep in entry_points(group="seamwise.panel_extensions"):
-        obj = ep.load()
-        inst = obj() if isinstance(obj, type) else obj
-        if isinstance(inst, PanelExtension):
-            out.append(inst)
-    return out
+    Used to load every extension registered in the environment, which made installing a package
+    the only control over what drew on an archived sheet. Now it takes the trust record and fails
+    closed without one; see `panel.trust`. Refusals are in `panel.trust.load_trusted`'s report."""
+    from .trust import load_trusted
+
+    loaded: list[PanelExtension] = load_trusted(log, trusted, seal_file).loaded
+    return loaded
 
 
 class KpiChip:

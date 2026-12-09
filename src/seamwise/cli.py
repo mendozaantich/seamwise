@@ -194,14 +194,24 @@ def _cmd_panel(args: argparse.Namespace) -> int:
     states = running_case_states(args.lang)
     if args.panel_command == "render":
         stages = range(1, 9) if args.stage == "all" else [int(args.stage)]
+        exts: list[Any] = []
+        if args.demo_extension:
+            exts.append(KpiChip("collisions", "collisions" if args.lang == "en" else "colisiones"))
+        if args.extensions_log:
+            from .panel.trust import load_trusted
+
+            if not args.trusted:
+                raise ValidationError("--extensions-log needs --trusted: without the key any seal would do")
+            report = load_trusted(args.extensions_log, args.trusted, args.extensions_seal)
+            exts.extend(report.loaded)
+            for name, why in sorted(report.refused.items()):
+                print(json.dumps({"extension_refused": name, "reason": why}), file=sys.stderr)
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
         for st in states:
             if st.stage in stages:
-                if args.demo_extension:
-                    st = apply_extensions(
-                        st, [KpiChip("collisions", "collisions" if args.lang == "en" else "colisiones")]
-                    )
+                if exts:
+                    st = apply_extensions(st, exts)
                 suffix = "-focus" if args.view == "focus" else ""
                 path = out / f"panel-{args.lang}-stage{st.stage}{suffix}.svg"
                 svg = render_focus(st, theme) if args.view == "focus" else render_panel(st, theme)
@@ -240,6 +250,34 @@ def _cmd_keys(args: argparse.Namespace) -> int:
 
     priv, pub = generate_keys(args.out, args.name)
     print(json.dumps({"private_key": str(priv), "public_key": str(pub)}, indent=2))
+    return 0
+
+
+def _cmd_extensions(args: argparse.Namespace) -> int:
+    from .panel import trust
+    from .security.seal import sign, write_seal
+
+    if args.action == "list":
+        rows = []
+        for ep in trust.installed():
+            try:
+                rows.append(trust.describe(ep))
+            except ValidationError as exc:
+                rows.append({"extension": ep.name, "value": ep.value, "error": str(exc)})
+        print(json.dumps(rows, indent=2))
+        return 0
+    if args.action == "authorize":
+        # Appending and sealing are one step: the steward's signature over the log is the
+        # ratification, and an authorization outside the sealed prefix does not count.
+        entry = trust.authorize(args.log, args.name, actor=args.actor)
+        s = sign(args.log, args.key, signer_role=args.actor)
+        out = {"authorized": entry["detail"], "seq": entry["seq"], "seal": str(write_seal(args.log, s))}
+    else:
+        entry = trust.revoke(args.log, args.name, actor=args.actor)
+        out = {"revoked": args.name, "seq": entry["seq"]}
+        if args.key:
+            out["seal"] = str(write_seal(args.log, sign(args.log, args.key, signer_role=args.actor)))
+    print(json.dumps(out, indent=2))
     return 0
 
 
@@ -433,6 +471,11 @@ def build_parser() -> argparse.ArgumentParser:
             x.add_argument("--out", default="panels")
             x.add_argument("--demo-extension", action="store_true", help="show an example read-only extension")
             x.add_argument(
+                "--extensions-log", help="sealed audit log authorizing installed extensions (see `extensions`)"
+            )
+            x.add_argument("--extensions-seal", help="seal of that log (default: next to it)")
+            x.add_argument("--trusted", help="public key the extensions log must be sealed with")
+            x.add_argument(
                 "--view",
                 choices=("sheet", "focus"),
                 default="sheet",
@@ -467,6 +510,22 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--panel-archive")
     ap.add_argument("--format", choices=("table", "json"), default="table")
     ap.set_defaults(func=_cmd_audit)
+    ep = sub.add_parser(
+        "extensions", help="list, authorize or revoke panel extensions in a sealed log (needs seamwise[security])"
+    )
+    ep.set_defaults(func=_cmd_extensions)
+    eps = ep.add_subparsers(dest="action", required=True)
+    eps.add_parser("list", help="installed extensions and their fingerprints, without importing them")
+    for name, text in (
+        ("authorize", "authorize an installed extension at its current fingerprint and reseal the log"),
+        ("revoke", "revoke an extension; takes effect without a new seal"),
+    ):
+        x = eps.add_parser(name, help=text)
+        x.add_argument("name")
+        x.add_argument("--trust-log", dest="log", required=True, help="the audit log that holds the authorizations")
+        x.add_argument("--key", required=name == "authorize", help="private seal key: signing is the ratification")
+        x.add_argument("--actor", default="data_steward")
+
     kp = sub.add_parser("keys", help="generate an Ed25519 key pair for seals (needs seamwise[security])")
     kp.add_argument("--out", default="keys")
     kp.add_argument("--name", default="seamwise-seal")

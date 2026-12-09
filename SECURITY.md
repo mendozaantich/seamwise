@@ -99,9 +99,15 @@ The organization running it provides, and Seamwise assumes:
 Three boundaries deserve naming, because they are places where trusting the wrong thing undoes the
 measures above:
 
-**Panel extensions run as code.** `panel.extensions.load_entry_points` loads extensions that other
-installed packages register. Anything installed in the same environment can therefore execute code
-inside the process, with its privileges. Their *output* is treated as untrusted and sanitized — tag
+**Panel extensions run as code.** Installing a package already lets it execute code in that
+environment, with its privileges; nothing in Seamwise changes that. What Seamwise controls is whether
+*it* imports an extension and draws its output on an archived sheet, and that rests on a record:
+`panel.trust` loads only the extensions a sealed audit log authorizes, at the SHA-256 fingerprint of
+the files their distribution installed, recomputed from disk before anything is imported. An
+authorization counts only inside the prefix the seal covers, the seal must come from the trusted
+public key, a changed fingerprint is refused until the steward authorizes and seals again, and a
+revocation takes effect without a new seal (`seamwise extensions list|authorize|revoke`,
+`seamwise panel render --extensions-log … --trusted …`). Their *output* is treated as untrusted and sanitized — tag
 allow-list, no scripts or external references, bounded size, depth, element count and attribute length
 — but installing a package is granting it execution. Install only what the organization has reviewed,
 and prefer a locked, audited environment.

@@ -44,6 +44,21 @@ entry-point group `seamwise.panel_extensions`. It receives a deep-copied, read-o
 never the rule set; its SVG is reduced to an allow-list of drawing elements and placed only in region 7,
 labelled "outside the rule set". Its output is part of the snapshot digest.
 
+An installed extension does not load because it is installed. The data steward authorizes it at its
+current fingerprint, which appends an event to an audit log and seals that log with their key; the
+panel then loads only what the sealed log authorizes, checked against the trusted public key:
+
+```
+seamwise extensions list                                            # fingerprints, nothing imported
+seamwise extensions authorize chip --trust-log trust.jsonl --key steward.key
+seamwise panel render --extensions-log trust.jsonl --trusted steward.pub
+seamwise extensions revoke chip --trust-log trust.jsonl                   # no new seal needed
+```
+
+An upgrade changes the fingerprint and the extension is refused, with a reason on stderr, until it is
+authorized again. An exception raised while it renders is an `ExtensionError` (exit 6), which is a
+separate matter from whether it was allowed to load.
+
 ## Two views (0.5.1)
 
 - **Sheet** (`render_panel`, default): every region in a fixed place, letter/A4. This is the format that is

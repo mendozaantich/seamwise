@@ -4,6 +4,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Security
+- **A panel extension loads only if a sealed audit log authorizes it at its current fingerprint.**
+  `load_entry_points` would have imported every extension any installed package registered, so
+  installing a package was the only control over what drew on an archived, signed sheet; it was also
+  called from nowhere, so no third-party extension could actually be used. It now takes the trust
+  record and fails closed without one (`panel.trust`). The fingerprint is the SHA-256 of the files the
+  distribution installed, re-hashed from disk and computed without importing, because importing runs
+  the code. An authorization is an `extension_authorized` audit event that counts only inside the
+  prefix a seal covers, and the seal must come from the trusted key; a changed fingerprint is refused
+  until authorized and sealed again; a revocation counts without a new seal. New commands
+  `seamwise extensions list|authorize|revoke`, and `panel render --extensions-log … --trusted …`
+  connects the loader. Breaking for any caller of `load_entry_points()`, which now requires the log
+  and the trusted key.
+
 ### Changed
 - **What a panel extension raises is an `ExtensionError`, with the original as its cause.** An
   extension is third-party code, and an exception from its `render` used to leave `apply_extensions`
