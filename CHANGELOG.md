@@ -5,6 +5,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Security
+- **An extension can no longer nest past the depth bound, and its malformed output is refused.**
+  The SVG an extension returns is a third party's output, and its nesting bound of 100 was enforced
+  by a regex scan of the tags before the parse. A `>` inside a quoted value (`<g a="/>">`, which is
+  well-formed) made the scan read a self-closing tag where the parser opened an element, so 499
+  levels passed. Depth is now measured on the parsed tree, walked iteratively, and the scan is gone:
+  the parse itself does not recurse (measured on 3.10-3.13 at 100,000 levels), and the recursion the
+  bound protects is the write-back with `ET.tostring`, now guarded as well. A lone surrogate in the
+  output left the parser as `UnicodeEncodeError`, outside the `ParseError` clause; output that is not
+  a string (None, bytes) left as `TypeError`; and an extension name that cannot be encoded left as
+  `UnicodeEncodeError` from the digest. All are a `ValidationError` now. Ten of the thirteen
+  malformations enumerated escaped untyped; the three left are exceptions the extension's own
+  `render` raises, which still propagate as they are.
 - **A malformed phone view is answered, not raised on.** `verify_view` runs on a file somebody was
   sent, and seven kinds of malformed view made it throw instead of returning False: a missing key, a
   date that is not a date, a naive timestamp compared against an aware one, a signature that is not an
