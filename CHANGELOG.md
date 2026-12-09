@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ## [Unreleased]
 
 ### Security
+- **A seal verifier answers a malformed seal, and a malformed key file is a validation error.**
+  Seals, the keys they are checked against and the files they arrive in are all things somebody
+  hands over. `cryptography` answers a bad key file with `ValueError`, `TypeError` or
+  `UnsupportedAlgorithm` (which subclasses neither), and all three left `seal.sign`, `seal.verify`
+  with a trusted key, `sign_view` and `verify_view` untyped, as did a NUL byte in the path and a
+  passphrase that is not valid text; 19 of 19 malformed key files escaped. `verify` read the sealed
+  count with `int()`, so a missing, null or non-numeric count raised out of a verifier that exists
+  to answer, `"2"`, `True` and `2.9` were coerced, and a count of 0 or below indexed the chain from
+  its end: a self-signed seal over "0 entries" carrying the chain's last head verified as valid.
+  `load_seal` let every parse failure through as whatever `json` raised, and anchors that were not
+  a list made `seal verify` raise on `len()` or count a string by its length. Measured on
+  3.10-3.13 across 53 malformations: 34 escaped untyped and 5 were silently accepted, none of
+  either after. A missing key or seal file stays `OSError`, which the command line maps to io.
 - **An extension can no longer nest past the depth bound, and its malformed output is refused.**
   The SVG an extension returns is a third party's output, and its nesting bound of 100 was enforced
   by a regex scan of the tags before the parse. A `>` inside a quoted value (`<g a="/>">`, which is
