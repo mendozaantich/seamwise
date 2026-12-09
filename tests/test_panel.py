@@ -4,6 +4,7 @@
 both languages; snapshots chain; the archive detects tampering; extensions cannot touch the method."""
 
 import json
+import sys
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 
@@ -504,3 +505,76 @@ def test_a_snapshot_that_cannot_be_encoded_is_answered(tmp_path, payload):
     assert ok is False and "not encodable as UTF-8" in msg
     with pytest.raises(ValidationError, match="not encodable as UTF-8"):
         arch.entries()
+
+
+# --------------------------------------------------------------------------- the extension boundary
+# What an extension returns is a third party's output. Measured on 8 December 2026: a `>` inside a
+# quoted value let 499 levels past a depth bound of 100, a lone surrogate left the parser as
+# UnicodeEncodeError, and a `render` that returned anything but a string left as TypeError.
+
+
+def test_a_quoted_gt_does_not_hide_nesting_from_the_depth_bound():
+    fragment = '<g a="/>">' * 101 + "</g>" * 101
+    assert fragment.count('"/>"') == 101  # the fixture carries the shape that fooled the tag scan
+    with pytest.raises(ValidationError, match="nests deeper"):
+        sanitize(fragment)
+    ok = '<g a="/>">' * 100 + "</g>" * 100  # exactly at the bound still passes
+    assert sanitize(ok).count("<g") == 100
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    ["<text>\ud800</text>", '<rect id="\udfff"/>'],
+    ids=["in_text", "in_attribute"],
+)
+def test_a_lone_surrogate_in_extension_output_is_refused(fragment):
+    assert any(0xD800 <= ord(c) <= 0xDFFF for c in fragment)
+    with pytest.raises(ValidationError, match="cannot be encoded"):
+        sanitize(fragment)
+
+
+class _Returns:
+    def __init__(self, out, name="x"):
+        self.name, self.out = name, out
+
+    def render(self, data, width, height):
+        return self.out
+
+
+@pytest.mark.parametrize("out", [None, b"<rect/>", 3], ids=["none", "bytes", "int"])
+def test_an_extension_that_returns_no_string_is_refused(out):
+    s = running_case_states("en")[-1]
+    with pytest.raises(ValidationError, match="must be a string"):
+        apply_extensions(s, [_Returns(out)])
+
+
+def test_an_extension_name_that_cannot_be_encoded_is_refused():
+    s = running_case_states("en")[-1]
+    with pytest.raises(ValidationError, match="name contains"):
+        apply_extensions(s, [_Returns("<rect/>", name="\ud800")])
+
+
+def test_writing_the_tree_back_out_from_a_deep_stack_is_a_typed_error():
+    """`ET.tostring` recurses once per level; the parse does not. Within the depth bound it can only
+    run out of stack when the caller is already deep, so the test sweeps the caller's depth and
+    requires that, where it does run out, the guard is what answers."""
+    fragment = "<g>" * 100 + "</g>" * 100
+
+    def at(n):
+        if n > 0:
+            return at(n - 1)
+        try:
+            sanitize(fragment)
+        except ValidationError as exc:
+            return str(exc)
+        except RecursionError:
+            return "stack exhausted before the write-back"
+        return "ok"
+
+    seen = set()
+    for k in range(0, sys.getrecursionlimit(), 5):
+        try:
+            seen.add(at(k))
+        except RecursionError:  # the descent itself ran out, before reaching the sanitizer
+            break
+    assert "extension output nests too deeply to write back out" in seen

@@ -22,6 +22,7 @@ from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
 from ..errors import ValidationError
+from ..serialization import encodable
 from .state import ExtensionBlock, PanelState
 
 SLOT_W, SLOT_H = 150, 22
@@ -32,24 +33,9 @@ SVG_NS = "http://www.w3.org/2000/svg"
 # An extension draws into a slot of SLOT_W x SLOT_H. These bounds sit far above anything that fits
 # there and far below anything that hurts: output is not trusted, whoever wrote the extension.
 MAX_FRAGMENT = 64 * 1024  # characters in the fragment
-MAX_DEPTH = 100  # nesting; the parser recurses, and ~1000 levels exhaust the stack
+MAX_DEPTH = 100  # nesting; writing the parsed tree back out recurses once per level
 MAX_ELEMENTS = 500
 MAX_ATTR = 4096  # characters in one attribute value
-
-
-def _depth_exceeds(fragment: str, limit: int) -> bool:
-    """Nesting depth from a scan of the tags, before the parser sees it. Measuring it afterwards would
-    mean surviving the parse, and the parse is what the stack runs out on."""
-    depth = 0
-    for m in re.finditer(r"<\s*(/?)\s*([A-Za-z][\w:.-]*)([^>]*)>", fragment):
-        closing, _, rest = m.groups()
-        if closing:
-            depth -= 1
-        elif not rest.rstrip().endswith("/"):
-            depth += 1
-            if depth > limit:
-                return True
-    return False
 
 
 @runtime_checkable
@@ -69,22 +55,35 @@ def _freeze(obj: Any) -> Any:
 
 
 def sanitize(fragment: str) -> str:
+    if not isinstance(fragment, str):
+        raise ValidationError(f"extension output must be a string, not {type(fragment).__name__}")
     if len(fragment) > MAX_FRAGMENT:
         raise ValidationError(f"extension output is larger than {MAX_FRAGMENT} characters")
     low = fragment.lower()
     if "<!doctype" in low or "<!entity" in low or "<script" in low or "<foreignobject" in low:
         raise ValidationError("extension output contains a forbidden construct")
-    if _depth_exceeds(fragment, MAX_DEPTH):
-        raise ValidationError(f"extension output nests deeper than {MAX_DEPTH} levels")
+    if not encodable(fragment):
+        # The parser encodes the fragment to UTF-8 first, and a lone surrogate makes that raise
+        # UnicodeEncodeError -- a ValueError the parse clause below does not catch.
+        raise ValidationError("extension output contains a character that cannot be encoded")
     try:
         root = ET.fromstring(f'<g xmlns="{SVG_NS}">{fragment}</g>')  # noqa: S314 - screened above
     except ET.ParseError as exc:
         raise ValidationError(f"extension output is not well-formed SVG: {exc}") from exc
-    except RecursionError as exc:
-        # The depth scan above runs on tags; a shape it does not count the same way as the parser
-        # still must not leave the stack exhausted and the error loose.
-        raise ValidationError("extension output nests too deeply to parse") from exc
-    for n, el in enumerate(root.iter(), start=1):
+    # Depth is measured on the parsed tree, not on the text. The parse does not recurse: measured on
+    # 3.10-3.13, it reads 100,000 levels. What recurses is `ET.tostring` below, once per level, and
+    # it is what a fragment a thousand levels deep used to exhaust. A scan of the tags before the
+    # parse used to stand in for this, and a `>` inside a quoted value (`<g a="/>">`) defeated it:
+    # the scan read a self-closing tag where the parser opened an element, and 499 levels passed a
+    # bound of 100. Walked with an explicit stack, for the same reason the bound exists.
+    n = 0
+    stack: list[tuple[ET.Element, int]] = [(root, 0)]
+    while stack:
+        el, depth = stack.pop()
+        n += 1
+        if depth > MAX_DEPTH:
+            raise ValidationError(f"extension output nests deeper than {MAX_DEPTH} levels")
+        stack.extend((ch, depth + 1) for ch in el)
         if n > MAX_ELEMENTS:
             raise ValidationError(f"extension output has more than {MAX_ELEMENTS} elements")
         tag = el.tag.split("}")[-1]
@@ -97,7 +96,13 @@ def sanitize(fragment: str) -> str:
             if _FORBIDDEN_ATTR.match(local) or "url(" in el.attrib[attr].replace(" ", "").lower():
                 raise ValidationError(f"extension attribute {local!r} is not allowed")
     ET.register_namespace("", SVG_NS)
-    inner = "".join(ET.tostring(ch, encoding="unicode") for ch in root)
+    try:
+        inner = "".join(ET.tostring(ch, encoding="unicode") for ch in root)
+    except RecursionError as exc:
+        # Within MAX_DEPTH this fires only when the caller's own stack is already most of the way
+        # to the limit: measured on 3.10-3.13 at the default limit, a tree MAX_DEPTH deep fails here
+        # from about 895 frames down. Rare, but it is the error loose, so it is typed.
+        raise ValidationError("extension output nests too deeply to write back out") from exc
     return re.sub(r'\sxmlns(:\w+)?="[^"]*"', "", inner)
 
 
@@ -108,7 +113,10 @@ def apply_extensions(state: PanelState, extensions: Iterable[PanelExtension]) ->
         if not isinstance(ext, PanelExtension):
             raise ValidationError("not a PanelExtension")
         data = _freeze(copy.deepcopy(state.to_dict()))
-        blocks.append(ExtensionBlock(str(ext.name), sanitize(ext.render(data, SLOT_W, SLOT_H))))
+        name = str(ext.name)
+        if not encodable(name):
+            raise ValidationError("extension name contains a character that cannot be encoded")
+        blocks.append(ExtensionBlock(name, sanitize(ext.render(data, SLOT_W, SLOT_H))))
     return replace(state, extensions=tuple(blocks))
 
 
