@@ -4,6 +4,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Changed
+- **What a panel extension raises is an `ExtensionError`, with the original as its cause.** An
+  extension is third-party code, and an exception from its `render` used to leave `apply_extensions`
+  bare: a `KeyError` from a plug-in could not be told from one in seamwise, and the CLI printed a
+  traceback. It is now an `ExtensionError` (a `SeamwiseError`, not a `ValidationError`) naming the
+  extension, with the original chained as `__cause__`; the CLI exits 6. **Breaking for callers that
+  caught the bare exception**, including the `TypeError` an extension gets for writing to the
+  read-only view: catch `ExtensionError` and read `__cause__`. `MemoryError`, `KeyboardInterrupt` and
+  `SystemExit` still pass through.
+
 ### Security
 - **A seal verifier answers a malformed seal, and a malformed key file is a validation error.**
   Seals, the keys they are checked against and the files they arrive in are all things somebody
