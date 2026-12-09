@@ -18,6 +18,13 @@ jobs:
         with:
           target: http://127.0.0.1:8000/openapi.json
           format: openapi
+          # Measured on 8 December 2026, not asserted: the scan reports 122 checks and zero
+          # findings, so a green job looks identical whether this gate works or is ignored. On a
+          # throwaway branch, dropping one security header made ZAP raise WARN-NEW 1 (rule 10021,
+          # three instances) with FAIL-NEW 0 -- and the job went red (run 48193277089). The control
+          # run flipped this to false with the same alert still raised, and the scan step reported
+          # success (run 48193736671). So a warning does stop the pipeline, and it is this input
+          # that stops it. Note what that pair shows: the gate fails on WARN, not only on FAIL.
           fail_action: true          # any warning or failure stops the pipeline (quality gate)
           allow_issue_writing: false # the report is the job summary; opening an issue needs issues:write
           cmd_options: -a
