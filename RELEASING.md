@@ -13,6 +13,14 @@
 5. Register each release that changes protected expression with the U.S. Copyright Office (computer
    program), and deposit it in Zenodo (or OSF with embargo) to obtain a dated, citable record.
 
+## Zenodo metadata
+
+Zenodo reads `.zenodo.json` and, when that file exists, ignores `CITATION.cff` for the archived record.
+`.zenodo.json` is what declares that Seamwise is derived from the When Problems Collide document
+(relation `isDerivedFrom`, concept DOI 10.5281/zenodo.24806608), which `CITATION.cff` has no field for.
+It deliberately carries no `description` or `version`: Zenodo takes those from the release notes and the
+tag. Keep title, creators, licence and keywords identical in both files; change one, change the other.
+
 ## Writing the release notes
 
 Zenodo archives the GitHub release description as the record's description, and **it does not render
