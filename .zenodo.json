@@ -1,0 +1,42 @@
+{
+  "title": "Seamwise: reference implementation of the When Problems Collide framework",
+  "upload_type": "software",
+  "creators": [
+    {
+      "name": "Mendoza A., Jorge R.",
+      "orcid": "0009-0002-7380-9532"
+    }
+  ],
+  "license": "AGPL-3.0-or-later",
+  "keywords": [
+    "hybrid problems",
+    "problem collision",
+    "concurrent organizational change",
+    "ordinal sizing",
+    "problem ownership",
+    "multi-epicenter",
+    "ripple effect",
+    "continuous improvement"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.5281/zenodo.24806608",
+      "relation": "isDerivedFrom",
+      "resource_type": "publication-workingpaper",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.5281/zenodo.24806608",
+      "relation": "isSupplementTo",
+      "resource_type": "publication-workingpaper",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "https://github.com/mendozaantich/seamwise",
+      "relation": "isSupplementTo",
+      "resource_type": "software",
+      "scheme": "url"
+    }
+  ],
+  "notes": "If you use this software, please cite both the software and the framework document."
+}
